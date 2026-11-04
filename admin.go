@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -25,10 +26,17 @@ func adminState(w http.ResponseWriter, r *http.Request) {
 	if beers == nil {
 		beers = []beerRow{}
 	}
+	fake := ""
+	if t := fakeToday.Load(); t != nil {
+		fake = t.Format("2006-01-02")
+	}
 	writeJSON(w, map[string]any{
-		"beers":    beers,
-		"unlocked": unlockedDays(now(), calendarYear()),
-		"today":    now().Format("2006-01-02"),
+		"beers":     beers,
+		"unlocked":  unlockedDays(now(), calendarYear()),
+		"today":     now().Format("2006-01-02"),
+		"realToday": time.Now().In(stockholm).Format("2006-01-02"),
+		"fakeToday": fake,
+		"year":      calendarYear(),
 	})
 }
 
@@ -182,6 +190,29 @@ func registerAdmin(mux *http.ServeMux, a *auth) {
 			serverError(w, err)
 			return
 		}
+		adminState(w, r)
+	}))
+
+	mux.HandleFunc("PUT /api/admin/fake-today", guard(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Date string `json:"date"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&in); err != nil {
+			http.Error(w, "ogiltig data", http.StatusBadRequest)
+			return
+		}
+		in.Date = strings.TrimSpace(in.Date)
+		if in.Date != "" {
+			if _, err := time.Parse("2006-01-02", in.Date); err != nil {
+				http.Error(w, "datumet ska vara på formen ÅÅÅÅ-MM-DD", http.StatusBadRequest)
+				return
+			}
+		}
+		if err := db.setSetting(r.Context(), fakeTodayKey, in.Date); err != nil {
+			serverError(w, err)
+			return
+		}
+		setFakeToday(in.Date)
 		adminState(w, r)
 	}))
 

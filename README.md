@@ -10,7 +10,7 @@ På servern (repot är privat, så logga in mot GHCR en gång med en PAT som har
 
 ```sh
 echo <PAT> | docker login ghcr.io -u nnajko --password-stdin
-cp .env.example .env   # TUNNEL_TOKEN, ADMIN_PASSWORD
+cp .env.example .env   # TUNNEL_TOKEN, ADMIN_PASSWORD, SITE_PIN
 docker compose pull && docker compose up -d
 ```
 
@@ -23,7 +23,7 @@ Cloudflare Tunnel: public hostname → Service `HTTP`, URL `app:8080`. Utan tunn
 | Variabel | Standard | |
 |---|---|---|
 | `CALENDAR_YEAR` | `2026` | Vilket års december som låser upp luckorna |
-| `FAKE_TODAY` | – | T.ex. `2026-12-10` för att testa (sätts i `.env`, aldrig på servern) |
+| `SITE_PIN` | – | 4–8 siffror som krävs för att se kalendern. Länken `https://DOMÄN/#1234` loggar in direkt |
 | `PORT` | `8080` | |
 | `APP_PORT` | `8080` | Port på `127.0.0.1` på värden |
 | `TUNNEL_TOKEN` | – | Cloudflare Tunnel-token |
@@ -43,6 +43,8 @@ Appen skriver en konsistent kopia av databasen (`VACUUM INTO`) till `/data/backu
 Återställ: `docker compose stop app`, kopiera en backup till volymen som `kalender.db` (ta bort `kalender.db-wal`/`-shm`), `docker compose start app`.
 
 ## Admin
+
+Testdatum (låtsas att det är t.ex. 10 december) sätts under *Testdatum* i admin och gäller alla besökare; kalendern visar "Testläge" så länge det är på.
 
 `https://DOMÄN/admin` – inloggning med lösenord (`ADMIN_PASSWORD`). Flytta öl mellan luckor, lägg till/redigera/ta bort öl (reserv för öl utan lucka) och återställ betyg. Betyg hör till ölet och följer med vid flytt.
 

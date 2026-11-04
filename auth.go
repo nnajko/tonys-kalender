@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -29,15 +28,13 @@ var loginTmpl = template.Must(template.New("login").Parse(loginHTML))
 type auth struct {
 	password string
 	key      []byte // derived from the password, so changing it logs everyone out
-
-	mu    sync.Mutex
-	fails map[string][]time.Time
+	lim      limiter
 }
 
 func newAuth(password string) *auth {
 	mac := hmac.New(sha256.New, []byte("tonys-kalender-session"))
 	mac.Write([]byte(password))
-	return &auth{password: password, key: mac.Sum(nil), fails: map[string][]time.Time{}}
+	return &auth{password: password, key: mac.Sum(nil)}
 }
 
 func (a *auth) enabled() bool { return a.password != "" }
@@ -80,30 +77,6 @@ func clientIP(r *http.Request) string {
 	return host
 }
 
-func (a *auth) blocked(ip string) bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	cutoff := time.Now().Add(-failWindow)
-	recent := a.fails[ip][:0]
-	for _, t := range a.fails[ip] {
-		if t.After(cutoff) {
-			recent = append(recent, t)
-		}
-	}
-	if len(recent) == 0 {
-		delete(a.fails, ip)
-	} else {
-		a.fails[ip] = recent
-	}
-	return len(recent) >= maxFails
-}
-
-func (a *auth) recordFail(ip string) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.fails[ip] = append(a.fails[ip], time.Now())
-}
-
 func isHTTPS(r *http.Request) bool {
 	return r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"
 }
@@ -117,13 +90,13 @@ func renderLogin(w http.ResponseWriter, status int, msg string) {
 
 func (a *auth) handleLogin(w http.ResponseWriter, r *http.Request) {
 	ip := clientIP(r)
-	if a.blocked(ip) {
+	if a.lim.blocked(ip) {
 		renderLogin(w, http.StatusTooManyRequests, "För många felaktiga försök. Vänta en kvart och försök igen.")
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
 	if err := r.ParseForm(); err != nil || !a.passwordOK(r.PostFormValue("password")) {
-		a.recordFail(ip)
+		a.lim.recordFail(ip)
 		time.Sleep(700 * time.Millisecond)
 		renderLogin(w, http.StatusUnauthorized, "Fel lösenord.")
 		return

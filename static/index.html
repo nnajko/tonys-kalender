@@ -54,6 +54,7 @@ h1 { font-family: var(--display); font-weight: 400; font-size: clamp(36px, 7vw, 
 .lede { margin: 12px 0 0; color: var(--muted); max-width: 52ch; }
 .status { font-family: var(--mono); font-size: 13px; color: var(--muted); margin: 0; }
 .status strong { color: var(--ink); font-weight: 500; }
+.testmode { display: inline-block; margin-left: 8px; padding: 2px 8px; border-radius: 999px; background: #3a1a1d; color: #f3a1a5; font-size: 12px; }
 
 .grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
 @media (max-width: 760px) { .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; } }
@@ -170,6 +171,18 @@ footer { font-size: 13px; color: var(--muted); }
 .intro .fade:nth-child(5) { animation-delay: 1s; }
 @keyframes rise { from { opacity: 0; transform: translateY(16px); } }
 
+.pin-form { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.pin-form label { color: var(--muted); font-size: 16px; }
+.pin-input {
+  font-family: var(--display); font-size: 40px; letter-spacing: .5em; text-indent: .5em; text-align: center;
+  width: 7.5em; max-width: 100%; padding: 10px 12px; border-radius: 12px; border: 2px solid var(--line);
+  background: rgba(13, 22, 32, .7); color: var(--ink); caret-color: var(--brass);
+}
+.pin-input:focus-visible { outline: none; border-color: var(--brass); box-shadow: 0 0 0 4px var(--brass-soft); }
+.pin-error { min-height: 1.5em; margin: 0; color: #f0868c; font-size: 15px; }
+.pin-form.shake .pin-input { animation: shake .4s ease; }
+@keyframes shake { 20%, 60% { transform: translateX(-8px); } 40%, 80% { transform: translateX(8px); } }
+
 .gift { position: relative; width: 150px; height: 150px; margin: 8px 0; animation: wobble 2.6s ease-in-out 1.4s infinite; }
 .gift .box { position: absolute; left: 10px; right: 10px; bottom: 0; height: 104px; background: linear-gradient(160deg, #d8414a, #9e1f28); border-radius: 4px; }
 .gift .box::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 22px; transform: translateX(-50%); background: linear-gradient(90deg, #c9902e, #f3cf72, #c9902e); }
@@ -186,13 +199,24 @@ footer { font-size: 13px; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) {
   .door, .intro { transition: none; }
   .door:hover:not(:disabled) { transform: none; }
-  .lights i, .grid.reveal .door, .gift, .intro .fade, .intro .btn.primary, .music .eq span { animation: none; }
+  .lights i, .grid.reveal .door, .gift, .pin-form.shake .pin-input, .intro .fade, .intro .btn.primary, .music .eq span { animation: none; }
   .gift .lid { transition: none; }
 }
 </style>
 </head>
 <body>
 <canvas id="snow" aria-hidden="true"></canvas>
+
+<div class="intro" id="pinGate" hidden>
+  <form class="intro-inner pin-form" id="pinForm" autocomplete="off">
+    <p class="eyebrow">Tonys kalender</p>
+    <h2>Knappa in koden</h2>
+    <label for="pinInput">Koden står på kortet.</label>
+    <input class="pin-input" id="pinInput" name="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="one-time-code" required>
+    <p class="pin-error" id="pinError" role="alert"></p>
+    <button class="btn primary" type="submit" id="pinSubmit">Öppna</button>
+  </form>
+</div>
 
 <div class="intro" id="intro" hidden>
   <div class="intro-inner">
@@ -371,6 +395,10 @@ updateMusic();
 
 /* ---------- intro ---------- */
 const intro = document.getElementById("intro");
+let started = false;
+function startExperience() {
+if (started) return;
+started = true;
 const showIntro = location.hash === "#intro" || !ls.get(KEYS.intro, false);
 if (showIntro) {
   intro.hidden = false;
@@ -384,6 +412,7 @@ if (showIntro) {
   };
   addEventListener("pointerdown", startOnce, true);
   addEventListener("keydown", startOnce, true);
+}
 }
 document.getElementById("introBtn").addEventListener("click", () => {
   ls.set(KEYS.intro, true);
@@ -440,6 +469,7 @@ function renderStatus() {
   } else {
     el.textContent = "Alla luckor är öppna. God jul!";
   }
+  if (cal.testMode) el.insertAdjacentHTML("beforeend", `<span class="testmode">Testläge: ${cal.today}</span>`);
 }
 
 function renderGrid() {
@@ -590,14 +620,63 @@ dlg.addEventListener("close", () => {
   }
 });
 
+/* ---------- PIN gate ---------- */
+const pinGate = document.getElementById("pinGate");
+const pinForm = document.getElementById("pinForm");
+const pinInput = document.getElementById("pinInput");
+const pinError = document.getElementById("pinError");
+let pinLength = 4;
+
+async function showPin() {
+  if (!pinGate.hidden) return;
+  try { pinLength = (await (await fetch("/api/pin", { cache: "no-store" })).json()).length || 4; } catch {}
+  pinInput.maxLength = pinLength;
+  musicBtn.hidden = true;
+  pinGate.hidden = false;
+  pinInput.focus();
+}
+
+async function submitPin(code) {
+  const res = await fetch("/api/pin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pin: code }) });
+  if (!res.ok) throw new Error((await res.text()).trim() || "Fel kod.");
+}
+
+pinForm.addEventListener("submit", async e => {
+  e.preventDefault();
+  const code = pinInput.value.trim();
+  if (!/^[0-9]+$/.test(code)) { pinError.textContent = "Koden består bara av siffror."; return; }
+  document.getElementById("pinSubmit").disabled = true;
+  try {
+    await submitPin(code);
+    pinError.textContent = "";
+    pinGate.hidden = true;
+    musicBtn.hidden = false;
+    load();
+  } catch (err) {
+    pinError.textContent = err.message;
+    pinInput.value = "";
+    pinForm.classList.remove("shake"); void pinForm.offsetWidth; pinForm.classList.add("shake");
+    pinInput.focus();
+  } finally {
+    document.getElementById("pinSubmit").disabled = false;
+  }
+});
+pinInput.addEventListener("input", () => {
+  pinInput.value = pinInput.value.replace(/[^0-9]/g, "");
+  pinError.textContent = "";
+  if (pinInput.value.length === pinLength) pinForm.requestSubmit();
+});
+
 async function load() {
   try {
     const res = await fetch("/api/calendar", { cache: "no-store" });
+    if (res.status === 401) { showPin(); return; }
     if (!res.ok) throw new Error(res.status);
     cal = await res.json();
     renderStatus();
     renderGrid();
     renderTop();
+    startExperience();
   } catch {
     document.getElementById("status").innerHTML = `<span class="error">Kunde inte hämta kalendern. Ladda om sidan om en stund.</span>`;
   }
@@ -605,8 +684,16 @@ async function load() {
 
 document.addEventListener("visibilitychange", () => { if (!document.hidden && !dlg.open) load(); });
 
-renderSkeleton();
-load();
+async function boot() {
+  renderSkeleton();
+  const m = /^#([0-9]{4,8})$/.exec(location.hash);
+  if (m) {
+    history.replaceState(null, "", location.pathname + location.search);
+    try { await submitPin(m[1]); } catch {}
+  }
+  load();
+}
+boot();
 </script>
 </body>
 </html>

@@ -7,7 +7,7 @@ services:
     environment:
       CALENDAR_YEAR: "2026"
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
-      FAKE_TODAY: ${FAKE_TODAY:-}
+      SITE_PIN: ${SITE_PIN:-}
     volumes:
       - app_data:/data
     ports:

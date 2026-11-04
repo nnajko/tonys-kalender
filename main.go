@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync/atomic"
 	"time"
 	_ "time/tzdata" // distroless image has no zoneinfo
 )
@@ -32,6 +33,7 @@ type calendar struct {
 	Year     int    `json:"year"`
 	Today    string `json:"today"`
 	Unlocked int    `json:"unlocked"`
+	TestMode bool   `json:"testMode"`
 	Doors    []door `json:"doors"`
 }
 
@@ -42,12 +44,27 @@ func calendarYear() int {
 	return 2026
 }
 
-// FAKE_TODAY=2026-12-10 lets you test unlocking before December.
+// fakeToday is a test date set from admin; nil means the real date.
+var fakeToday atomic.Pointer[time.Time]
+
+const fakeTodayKey = "fake_today"
+
+func setFakeToday(s string) error {
+	if s == "" {
+		fakeToday.Store(nil)
+		return nil
+	}
+	t, err := time.ParseInLocation("2006-01-02", s, stockholm)
+	if err != nil {
+		return err
+	}
+	fakeToday.Store(&t)
+	return nil
+}
+
 func now() time.Time {
-	if s := os.Getenv("FAKE_TODAY"); s != "" {
-		if t, err := time.ParseInLocation("2006-01-02", s, stockholm); err == nil {
-			return t
-		}
+	if t := fakeToday.Load(); t != nil {
+		return *t
 	}
 	return time.Now().In(stockholm)
 }
@@ -73,7 +90,7 @@ func handleCalendar(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	c := calendar{Year: year, Today: t.Format("2006-01-02"), Unlocked: n, Doors: make([]door, 0, doorCount)}
+	c := calendar{Year: year, Today: t.Format("2006-01-02"), Unlocked: n, TestMode: fakeToday.Load() != nil, Doors: make([]door, 0, doorCount)}
 	for i, row := range doors {
 		d := door{Day: i + 1}
 		if d.Day <= n && row != nil {
@@ -115,7 +132,19 @@ func main() {
 	if db, err = openStore(dataDir); err != nil {
 		log.Fatal(err)
 	}
+	if v, err := db.setting(context.Background(), fakeTodayKey); err != nil {
+		log.Fatal(err)
+	} else if err := setFakeToday(v); err != nil {
+		log.Printf("ogiltigt testdatum %q ignoreras", v)
+	} else if v != "" {
+		log.Printf("OBS: testdatum %s är aktivt", v)
+	}
 	go runBackups(context.Background(), filepath.Join(dataDir, "backups"))
+
+	pin, err := newPinGate(os.Getenv("SITE_PIN"), dataDir)
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	site, err := fs.Sub(staticFiles, "static")
 	if err != nil {
@@ -123,11 +152,13 @@ func main() {
 	}
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/calendar", handleCalendar)
-	mux.HandleFunc("PUT /api/rating/{day}", handlePutRating)
+	mux.HandleFunc("GET /api/calendar", pin.require(handleCalendar))
+	mux.HandleFunc("PUT /api/rating/{day}", pin.require(handlePutRating))
+	mux.HandleFunc("GET /api/pin", pin.handleStatus)
+	mux.HandleFunc("POST /api/pin", pin.handleLogin)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
 	registerAdmin(mux, newAuth(os.Getenv("ADMIN_PASSWORD")))
-	mux.Handle("GET /", http.FileServerFS(site))
+	mux.Handle("GET /", pin.protectMedia(http.FileServerFS(site)))
 
 	addr := ":" + cmp.Or(os.Getenv("PORT"), "8080")
 	log.Printf("Tonys kalender lyssnar på %s", addr)
