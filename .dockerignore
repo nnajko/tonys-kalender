@@ -1,0 +1,7 @@
+.env
+.git
+*.md
+compose.yaml
+Caddyfile
+data
+backups

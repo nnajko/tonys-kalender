@@ -1,0 +1,63 @@
+# Pick the front door with COMPOSE_PROFILES in .env: "tunnel" (Cloudflare Tunnel) or "caddy" (own ports 80/443).
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      CALENDAR_YEAR: "2026"
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      FAKE_TODAY: ${FAKE_TODAY:-}
+    volumes:
+      - app_data:/data
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
+
+  backup:
+    image: alpine:3.20
+    restart: unless-stopped
+    volumes:
+      - app_data:/data:ro
+      - ./backups:/backups
+    environment:
+      KEEP_DAYS: "30"
+    command:
+      - sh
+      - -c
+      - |
+        while true; do
+          tar -czf /backups/kalender-$$(date +%Y-%m-%d_%H%M).tar.gz -C /data .
+          find /backups -name 'kalender-*.tar.gz' -mtime +$$KEEP_DAYS -delete
+          sleep 86400
+        done
+
+  tunnel:
+    image: cloudflare/cloudflared:2026.10.2
+    profiles: [tunnel]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on:
+      - app
+
+  caddy:
+    image: caddy:2
+    profiles: [caddy]
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:-http://localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+
+volumes:
+  app_data:
+  caddy_data:
+  caddy_config:
