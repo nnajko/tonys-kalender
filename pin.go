@@ -122,9 +122,13 @@ func (g *pinGate) require(next http.HandlerFunc) http.HandlerFunc {
 // protectMedia gates the song; the page itself holds no calendar content.
 func (g *pinGate) protectMedia(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, ".mp3") && !g.ok(r) {
-			http.Error(w, "pin krävs", http.StatusUnauthorized)
-			return
+		if strings.HasSuffix(r.URL.Path, ".mp3") && g.pin != "" {
+			if !g.ok(r) {
+				http.Error(w, "pin krävs", http.StatusUnauthorized)
+				return
+			}
+			// Keep shared caches (Cloudflare) from serving it to visitors without the PIN.
+			w.Header().Set("Cache-Control", "private, max-age=86400")
 		}
 		next.ServeHTTP(w, r)
 	})
