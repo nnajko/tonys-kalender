@@ -35,14 +35,20 @@ func adminState(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
+	reset, err := db.setting(r.Context(), clientResetKey)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
 	writeJSON(w, map[string]any{
-		"tasters":   tasters,
-		"beers":     beers,
-		"unlocked":  unlockedDays(now(), calendarYear()),
-		"today":     now().Format("2006-01-02"),
-		"realToday": time.Now().In(stockholm).Format("2006-01-02"),
-		"fakeToday": fake,
-		"year":      calendarYear(),
+		"clientReset": reset,
+		"tasters":     tasters,
+		"beers":       beers,
+		"unlocked":    unlockedDays(now(), calendarYear()),
+		"today":       now().Format("2006-01-02"),
+		"realToday":   time.Now().In(stockholm).Format("2006-01-02"),
+		"fakeToday":   fake,
+		"year":        calendarYear(),
 	})
 }
 
@@ -232,6 +238,14 @@ func registerAdmin(mux *http.ServeMux, a *auth) {
 			http.Error(w, "personen finns inte", http.StatusNotFound)
 			return
 		} else if err != nil {
+			serverError(w, err)
+			return
+		}
+		adminState(w, r)
+	}))
+
+	mux.HandleFunc("POST /api/admin/client-reset", guard(func(w http.ResponseWriter, r *http.Request) {
+		if err := db.setSetting(r.Context(), clientResetKey, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
 			serverError(w, err)
 			return
 		}

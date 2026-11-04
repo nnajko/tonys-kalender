@@ -148,6 +148,15 @@ dialog::backdrop { background: rgba(4, 8, 12, .7); }
     </div>
   </section>
 
+  <section class="testdate" aria-labelledby="resetTitle">
+    <h2 id="resetTitle">Visa introt igen</h2>
+    <p>Nollställer det som sparas i besökarnas webbläsare: att fars dag-introt är sett, vilka luckor som är öppnade, pausad musik, vald person och tv-lägets position. Det slår igenom nästa gång sidan laddas på varje enhet. Betyg och PIN-kod påverkas inte.</p>
+    <div class="ctl">
+      <button class="btn danger" type="button" id="clientReset">Nollställ alla besökare</button>
+      <span class="status" id="resetStatus" aria-live="polite"></span>
+    </div>
+  </section>
+
   <section aria-labelledby="doorsTitle">
     <div class="section-head"><h2 id="doorsTitle">Luckor</h2><p id="doorCount"></p></div>
     <ol class="list" id="doors"></ol>
@@ -236,6 +245,7 @@ function apply(s, keepDraft = false) {
   $("meta").innerHTML = `${s.fakeToday ? "Testdatum" : "Idag"} ${esc(s.today)} · ${open === 0 ? "inga luckor öppna" : `lucka 1–${open} öppna`} · <a href="/">Till kalendern</a>`;
   renderTestDate();
   renderPeople();
+  $("resetStatus").textContent = s.clientReset ? `Senast nollställt ${new Date(s.clientReset).toLocaleString("sv-SE", { dateStyle: "medium", timeStyle: "short" })}` : "";
   render();
 }
 
@@ -407,6 +417,11 @@ form.addEventListener("submit", async e => {
 });
 $("formCancel").addEventListener("click", () => dlg.close());
 $("addBeer").addEventListener("click", () => openForm(null));
+
+armable($("clientReset"), "Säker? Tryck igen", async () => {
+  try { apply(await api("POST", "/api/admin/client-reset"), true); setStatus("Alla besökare nollställs nästa gång de laddar sidan.", "ok"); }
+  catch (e) { setStatus(`Kunde inte nollställa: ${e.message}`, "err"); }
+});
 
 /* ---------- people ---------- */
 function renderPeople() {

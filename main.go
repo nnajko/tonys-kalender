@@ -35,6 +35,7 @@ type calendar struct {
 	Today    string   `json:"today"`
 	Unlocked int      `json:"unlocked"`
 	TestMode bool     `json:"testMode"`
+	Reset    string   `json:"reset,omitempty"`
 	Tasters  []Taster `json:"tasters"`
 	Doors    []door   `json:"doors"`
 }
@@ -49,7 +50,10 @@ func calendarYear() int {
 // fakeToday is a test date set from admin; nil means the real date.
 var fakeToday atomic.Pointer[time.Time]
 
-const fakeTodayKey = "fake_today"
+const (
+	fakeTodayKey   = "fake_today"
+	clientResetKey = "client_reset"
+)
 
 func setFakeToday(s string) error {
 	if s == "" {
@@ -97,7 +101,12 @@ func handleCalendar(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	c := calendar{Tasters: tasters, Year: year, Today: t.Format("2006-01-02"), Unlocked: n, TestMode: fakeToday.Load() != nil, Doors: make([]door, 0, doorCount)}
+	reset, err := db.setting(r.Context(), clientResetKey)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	c := calendar{Reset: reset, Tasters: tasters, Year: year, Today: t.Format("2006-01-02"), Unlocked: n, TestMode: fakeToday.Load() != nil, Doors: make([]door, 0, doorCount)}
 	for i, row := range doors {
 		d := door{Day: i + 1}
 		if d.Day <= n && row != nil {

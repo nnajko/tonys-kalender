@@ -142,11 +142,22 @@ let soundOn = ls.get("tonys-provning-sound", true);
 let busy = false;
 
 /* ---------- data ---------- */
+function applyClientReset(stamp) {
+  if (!stamp) return false;
+  try {
+    if (localStorage.getItem("tonys-reset") === stamp) return false;
+    for (const k of Object.keys(localStorage)) if (k.startsWith("tonys-")) localStorage.removeItem(k);
+    localStorage.setItem("tonys-reset", stamp);
+    return true;
+  } catch { return false; }
+}
+
 async function fetchCal() {
   const res = await fetch("/api/calendar", { cache: "no-store" });
   if (res.status === 401) throw new Error("pin");
   if (!res.ok) throw new Error(res.status);
   cal = await res.json();
+  if (applyClientReset(cal.reset)) { step = 0; soundOn = true; showSound(); }
   beers = cal.doors.filter(d => d.beer);
 }
 
