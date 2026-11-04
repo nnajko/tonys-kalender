@@ -24,17 +24,19 @@ var (
 )
 
 type door struct {
-	Day    int     `json:"day"`
-	Beer   *Beer   `json:"beer,omitempty"`
-	Rating *Rating `json:"rating,omitempty"`
+	Day     int      `json:"day"`
+	Beer    *Beer    `json:"beer,omitempty"`
+	Ratings []Rating `json:"ratings,omitempty"`
+	Avg     *float64 `json:"avg,omitempty"`
 }
 
 type calendar struct {
-	Year     int    `json:"year"`
-	Today    string `json:"today"`
-	Unlocked int    `json:"unlocked"`
-	TestMode bool   `json:"testMode"`
-	Doors    []door `json:"doors"`
+	Year     int      `json:"year"`
+	Today    string   `json:"today"`
+	Unlocked int      `json:"unlocked"`
+	TestMode bool     `json:"testMode"`
+	Tasters  []Taster `json:"tasters"`
+	Doors    []door   `json:"doors"`
 }
 
 func calendarYear() int {
@@ -90,12 +92,18 @@ func handleCalendar(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	c := calendar{Year: year, Today: t.Format("2006-01-02"), Unlocked: n, TestMode: fakeToday.Load() != nil, Doors: make([]door, 0, doorCount)}
+	tasters, err := db.tasters(r.Context())
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	c := calendar{Tasters: tasters, Year: year, Today: t.Format("2006-01-02"), Unlocked: n, TestMode: fakeToday.Load() != nil, Doors: make([]door, 0, doorCount)}
 	for i, row := range doors {
 		d := door{Day: i + 1}
 		if d.Day <= n && row != nil {
 			d.Beer = &row.Beer
-			d.Rating = row.Rating
+			d.Ratings = row.Ratings
+			d.Avg = row.Avg
 		}
 		c.Doors = append(c.Doors, d)
 	}
@@ -154,6 +162,8 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/calendar", pin.require(handleCalendar))
 	mux.HandleFunc("PUT /api/rating/{day}", pin.require(handlePutRating))
+	mux.HandleFunc("POST /api/tasters", pin.require(handleCreateTaster))
+	mux.HandleFunc("GET /provning", pin.serveFile(site, "provning.html"))
 	mux.HandleFunc("GET /api/pin", pin.handleStatus)
 	mux.HandleFunc("POST /api/pin", pin.handleLogin)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })

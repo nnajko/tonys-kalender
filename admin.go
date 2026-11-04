@@ -30,7 +30,13 @@ func adminState(w http.ResponseWriter, r *http.Request) {
 	if t := fakeToday.Load(); t != nil {
 		fake = t.Format("2006-01-02")
 	}
+	tasters, err := db.tasters(r.Context())
+	if err != nil {
+		serverError(w, err)
+		return
+	}
 	writeJSON(w, map[string]any{
+		"tasters":   tasters,
 		"beers":     beers,
 		"unlocked":  unlockedDays(now(), calendarYear()),
 		"today":     now().Format("2006-01-02"),
@@ -186,7 +192,7 @@ func registerAdmin(mux *http.ServeMux, a *auth) {
 			http.NotFound(w, r)
 			return
 		}
-		if err := db.deleteRating(r.Context(), id); err != nil {
+		if err := db.deleteRatings(r.Context(), id); err != nil {
 			serverError(w, err)
 			return
 		}
@@ -213,6 +219,22 @@ func registerAdmin(mux *http.ServeMux, a *auth) {
 			return
 		}
 		setFakeToday(in.Date)
+		adminState(w, r)
+	}))
+
+	mux.HandleFunc("DELETE /api/admin/tasters/{id}", guard(func(w http.ResponseWriter, r *http.Request) {
+		id, err := pathID(r)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		if err := db.deleteTaster(r.Context(), id); errors.Is(err, errNotFound) {
+			http.Error(w, "personen finns inte", http.StatusNotFound)
+			return
+		} else if err != nil {
+			serverError(w, err)
+			return
+		}
 		adminState(w, r)
 	}))
 

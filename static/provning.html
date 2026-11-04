@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Provsmakning · Tonys kalender</title>
+<meta name="theme-color" content="#0d1620">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Public+Sans:wght@400;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* TV stage: one beer at a time (glass left, story right), tasters strip at the bottom; reveal view counts the top list down to #1. */
+:root {
+  --bg: #0d1620; --sky: #1b2d44; --surface: #15212d; --ink: #edf1f5; --muted: #94a3b2; --line: #26384a;
+  --brass: #e3b04f; --brass-soft: #3a2e17; --red: #c8343c; --green: #3a9a62;
+  --display: "Alfa Slab One", "Rockwell", "Roboto Slab", Georgia, serif;
+  --body: "Public Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body {
+  margin: 0; overflow: hidden; color: var(--ink); font-family: var(--body);
+  background: radial-gradient(ellipse 110% 70% at 50% -10%, var(--sky), var(--bg) 70%) fixed, var(--bg);
+  font-size: clamp(16px, 1.6vw, 26px); line-height: 1.45;
+}
+#fx { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 50; }
+.app {
+  position: relative; z-index: 1; height: 100%; display: grid; grid-template-rows: auto 1fr auto; gap: 2vh;
+  padding: max(2.5vh, env(safe-area-inset-top, 0px)) max(3vw, env(safe-area-inset-right, 0px)) max(2.5vh, env(safe-area-inset-bottom, 0px)) max(3vw, env(safe-area-inset-left, 0px));
+}
+.top { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.eyebrow { font-family: var(--mono); font-size: .7em; letter-spacing: .14em; text-transform: uppercase; color: var(--brass); margin: 0; }
+.progress { font-family: var(--mono); font-size: .75em; color: var(--muted); }
+.tools { display: flex; gap: 8px; }
+.btn { font: inherit; font-size: .7em; font-weight: 600; padding: .45em 1em; border-radius: 999px; border: 1px solid var(--line); background: rgba(21, 33, 45, .8); color: var(--ink); cursor: pointer; }
+.btn:hover { border-color: var(--brass); }
+.btn:focus-visible { outline: 3px solid var(--brass); outline-offset: 2px; }
+.btn.primary { background: var(--brass); border-color: var(--brass); color: #1a1206; }
+.btn.big { font-size: 1em; padding: .6em 1.4em; }
+
+/* beer view */
+.stage { min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.4fr); gap: 4vw; align-items: center; }
+.glass-wrap { height: 100%; max-height: 62vh; display: grid; place-items: center; }
+.glass { height: 100%; aspect-ratio: 1 / 2.3; max-width: 100%; border-radius: 1vh 1vh 4vh 4vh; border: .4vh solid rgba(255,255,255,.25); position: relative; overflow: hidden; background: var(--beer); box-shadow: 0 0 8vh color-mix(in srgb, var(--beer) 45%, transparent); transition: background .6s ease, box-shadow .6s ease; }
+.glass::before { content: ""; position: absolute; inset: 0 0 auto; height: 15%; background: linear-gradient(#fffdf6, #efe3c7); }
+.glass::after { content: ""; position: absolute; top: 20%; bottom: 8%; left: 14%; width: 7%; background: rgba(255,255,255,.22); border-radius: 1vh; }
+.story { min-width: 0; display: flex; flex-direction: column; gap: 1.6vh; }
+.story h1 { font-family: var(--display); font-weight: 400; font-size: clamp(36px, 6.2vw, 120px); line-height: 1; margin: 0; text-wrap: balance; text-shadow: 0 .3vh 3vh rgba(227, 176, 79, .25); }
+.facts { display: flex; flex-wrap: wrap; gap: .5em; margin: 0; padding: 0; list-style: none; }
+.facts li { font-family: var(--mono); font-size: .8em; padding: .2em .8em; border: 1px solid var(--line); border-radius: 999px; }
+.desc { margin: 0; color: var(--muted); max-width: 55ch; }
+.fact { margin: 0; padding: 1.2vh 1.4vw; border-radius: 1vh; background: var(--brass-soft); max-width: 60ch; }
+.fact b { display: block; font-family: var(--mono); font-size: .65em; letter-spacing: .12em; text-transform: uppercase; color: var(--brass); font-weight: 500; }
+
+.bottom { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2vw; align-items: center; }
+.tasters { display: flex; flex-wrap: wrap; gap: .5em; justify-content: center; align-items: center; }
+.taster { display: inline-flex; align-items: center; gap: .4em; padding: .3em .9em; border-radius: 999px; border: 1px solid var(--line); background: rgba(21, 33, 45, .8); font-weight: 600; font-size: .85em; }
+.taster.done { border-color: var(--green); }
+.taster .mark { font-family: var(--mono); color: var(--muted); }
+.taster.done .mark { color: #8fd19b; }
+.avg { font-family: var(--display); font-size: 1.6em; line-height: 1; color: var(--brass); margin-right: .4em; }
+.waiting { color: var(--muted); font-size: .8em; }
+
+/* reveal */
+.reveal { min-height: 0; display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 4vw; align-items: center; }
+.spot { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2vh; }
+.spot .place { font-family: var(--mono); font-size: 1em; letter-spacing: .2em; text-transform: uppercase; color: var(--brass); }
+.spot h1 { font-family: var(--display); font-weight: 400; font-size: clamp(36px, 6vw, 112px); line-height: 1; margin: 0; text-wrap: balance; }
+.spot .score { font-family: var(--display); font-size: clamp(40px, 7vw, 130px); line-height: 1; color: var(--brass); }
+.spot .score small { font-family: var(--mono); font-size: .25em; color: var(--muted); }
+.spot .people { font-family: var(--mono); font-size: .85em; color: var(--muted); }
+.spot.drum h1, .spot.drum .score, .spot.drum .people { visibility: hidden; }
+.spot.drum .place { animation: throb .35s ease-in-out infinite alternate; }
+.spot.pop { animation: pop .6s cubic-bezier(.2, 1.6, .4, 1); }
+@keyframes throb { to { transform: scale(1.12); } }
+@keyframes pop { from { transform: scale(.6); opacity: 0; } }
+.ladder { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column-reverse; gap: .5vh; max-height: 70vh; overflow: hidden; }
+.ladder li { display: grid; grid-template-columns: 2.4em .5em minmax(0, 1fr) auto; gap: .7em; align-items: center; padding: .35em .8em; border-radius: .6em; background: rgba(21, 33, 45, .85); border: 1px solid var(--line); font-size: .8em; }
+.ladder li.podium { border-color: var(--brass); }
+.ladder .r { font-family: var(--display); color: var(--muted); text-align: right; }
+.ladder .podium .r { color: var(--brass); }
+.ladder .sw { width: .5em; height: 1.3em; border-radius: .15em; background: var(--c); }
+.ladder .n { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ladder .s { font-family: var(--mono); }
+.center { display: grid; place-items: center; text-align: center; gap: 2vh; }
+.center h1 { font-family: var(--display); font-weight: 400; font-size: clamp(40px, 7vw, 130px); margin: 0; line-height: 1; }
+.center p { margin: 0; color: var(--muted); max-width: 50ch; }
+
+@media (max-aspect-ratio: 1/1) {
+  .stage, .reveal { grid-template-columns: 1fr; align-content: center; }
+  .glass-wrap { max-height: 26vh; }
+  .ladder { max-height: 30vh; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spot.drum .place, .spot.pop { animation: none; }
+  .glass { transition: none; }
+}
+</style>
+</head>
+<body>
+<canvas id="fx" aria-hidden="true"></canvas>
+<div class="app">
+  <div class="top">
+    <p class="eyebrow">Tonys kalender · Provsmakning</p>
+    <span class="progress" id="progress"></span>
+    <div class="tools">
+      <button class="btn" id="soundBtn" type="button">Ljud: på</button>
+      <button class="btn" id="fsBtn" type="button">Helskärm</button>
+    </div>
+  </div>
+
+  <main id="view" aria-live="polite"></main>
+
+  <div class="bottom">
+    <button class="btn big" id="prevBtn" type="button" aria-label="Föregående">←</button>
+    <div class="tasters" id="tasters"></div>
+    <button class="btn big primary" id="nextBtn" type="button" aria-label="Nästa">→</button>
+  </div>
+</div>
+
+<script>
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const ls = {
+  get(k, f) { try { const v = localStorage.getItem(k); return v == null ? f : JSON.parse(v); } catch { return f; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const fmt = v => v.toLocaleString("sv-SE");
+const score = v => v.toLocaleString("sv-SE", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+let cal = null;
+let beers = [];
+// step: 0..beers.length-1 = beer pages, beers.length = "ready to reveal", then reveal steps
+let step = ls.get("tonys-provning-step", 0);
+let revealed = ls.get("tonys-provning-revealed", 0);
+let soundOn = ls.get("tonys-provning-sound", true);
+let busy = false;
+
+/* ---------- data ---------- */
+async function fetchCal() {
+  const res = await fetch("/api/calendar", { cache: "no-store" });
+  if (res.status === 401) throw new Error("pin");
+  if (!res.ok) throw new Error(res.status);
+  cal = await res.json();
+  beers = cal.doors.filter(d => d.beer);
+}
+
+function ranking() {
+  return beers.filter(d => d.avg != null).sort((a, b) => b.avg - a.avg || a.day - b.day);
+}
+
+/* ---------- views ---------- */
+function render() {
+  const view = $("view");
+  const n = beers.length;
+  if (n === 0) {
+    view.className = "center";
+    view.innerHTML = `<div><h1>Inga öl än</h1><p>Luckorna har inte öppnats än. Kom tillbaka på julafton.</p></div>`;
+    $("progress").textContent = "";
+    $("tasters").innerHTML = "";
+    return;
+  }
+  step = Math.max(0, Math.min(step, n + ranking().length));
+  if (step < n) return renderBeer(beers[step], step, n);
+  if (step === n) return renderReady();
+  renderReveal();
+}
+
+function renderBeer(d, i, n) {
+  const b = d.beer, view = $("view");
+  view.className = "stage";
+  view.innerHTML = `
+    <div class="glass-wrap"><div class="glass" style="--beer:${esc(b.color)}"></div></div>
+    <div class="story">
+      <p class="eyebrow">Lucka ${d.day}</p>
+      <h1>${esc(b.name)}</h1>
+      <ul class="facts">${[b.style, b.country, b.abv ? `${fmt(b.abv)} %` : "", b.cl ? `${fmt(b.cl)} cl` : ""].filter(Boolean).map(x => `<li>${esc(x)}</li>`).join("")}</ul>
+      ${b.text ? `<p class="desc">${esc(b.text)}</p>` : ""}
+      ${b.fact ? `<p class="fact"><b>Visste du att…</b>${esc(b.fact)}</p>` : ""}
+    </div>`;
+  $("progress").textContent = `Öl ${i + 1} av ${n}`;
+  renderTasters(d);
+  $("nextBtn").textContent = i === n - 1 ? "Till topplistan →" : "→";
+}
+
+function renderTasters(d) {
+  const el = $("tasters");
+  const rs = d.ratings || [];
+  const done = new Set(rs.map(r => r.tasterId));
+  const all = cal.tasters.length > 0 && cal.tasters.every(t => done.has(t.id));
+  if (all) {
+    el.innerHTML = `<span class="avg">${score(d.avg)}</span>` +
+      rs.map(r => `<span class="taster done">${esc(r.taster)} <span class="mark">${score(r.score)}</span></span>`).join("");
+    return;
+  }
+  el.innerHTML = cal.tasters.map(t =>
+    `<span class="taster ${done.has(t.id) ? "done" : ""}">${esc(t.name)} <span class="mark">${done.has(t.id) ? "✓" : "…"}</span></span>`).join("") +
+    `<span class="waiting">Betygsätt i luckan på mobilen</span>`;
+}
+
+function renderReady() {
+  const view = $("view"), rank = ranking();
+  view.className = "center";
+  view.innerHTML = rank.length
+    ? `<div><p class="eyebrow">Julafton ${cal.year}</p><h1>Topplistan</h1><p>${rank.length} öl har fått betyg${rank.length < beers.length ? ` (${beers.length - rank.length} saknar betyg och är inte med)` : ""}. Tryck på → för att avslöja dem, från sista plats till vinnaren.</p></div>`
+    : `<div><h1>Inga betyg än</h1><p>Betygsätt ölen i luckorna på mobilen först.</p></div>`;
+  $("progress").textContent = "";
+  $("tasters").innerHTML = "";
+  $("nextBtn").textContent = rank.length ? "Avslöja →" : "→";
+}
+
+function renderReveal() {
+  const rank = ranking(), total = rank.length;
+  revealed = step - beers.length; // 1..total
+  const idx = total - revealed;  // index in rank of the one being shown
+  const d = rank[idx], place = idx + 1;
+  const view = $("view");
+  view.className = "reveal";
+  view.innerHTML = `
+    <div class="spot" id="spot">
+      <span class="place">Plats ${place}</span>
+      <h1>${esc(d.beer.name)}</h1>
+      <span class="score">${score(d.avg)} <small>/ 5</small></span>
+      <span class="people">${esc((d.ratings || []).map(r => `${r.taster} ${score(r.score)}`).join(" · "))}</span>
+    </div>
+    <ol class="ladder">${rank.slice(idx).map((x, j) => {
+      const p = idx + j + 1;
+      return `<li class="${p <= 3 ? "podium" : ""}"><span class="r">${p}</span><span class="sw" style="--c:${esc(x.beer.color)}"></span><span class="n">${esc(x.beer.name)}</span><span class="s">${score(x.avg)}</span></li>`;
+    }).reverse().join("")}</ol>`;
+  $("progress").textContent = `Plats ${place} av ${total}`;
+  $("tasters").innerHTML = "";
+  $("nextBtn").textContent = place === 1 ? "→" : "Nästa →";
+  return place;
+}
+
+/* ---------- navigation ---------- */
+function save() { ls.set("tonys-provning-step", step); }
+
+async function next() {
+  if (busy || !beers.length) return;
+  const max = beers.length + ranking().length;
+  if (step >= max) return;
+  step++; save();
+  if (step <= beers.length) return render();
+  const place = renderReveal();
+  if (place <= 3 && !reducedMotion) await drumroll(place);
+  else if (place <= 3) burst(place);
+}
+function prev() {
+  if (busy || step === 0) return;
+  step--; save(); render();
+}
+$("nextBtn").addEventListener("click", () => { unlockAudio(); next(); });
+$("prevBtn").addEventListener("click", prev);
+addEventListener("keydown", e => {
+  if (e.target.closest && e.target.closest("button") && (e.key === " " || e.key === "Enter")) return;
+  unlockAudio();
+  if (["ArrowRight", "PageDown", " ", "Enter"].includes(e.key)) { e.preventDefault(); next(); }
+  else if (["ArrowLeft", "PageUp", "Backspace"].includes(e.key)) { e.preventDefault(); prev(); }
+  else if (e.key === "f") toggleFs();
+});
+
+function toggleFs() {
+  if (document.fullscreenElement) document.exitFullscreen?.();
+  else document.documentElement.requestFullscreen?.().catch(() => {});
+}
+$("fsBtn").addEventListener("click", toggleFs);
+function showSound() { $("soundBtn").textContent = `Ljud: ${soundOn ? "på" : "av"}`; }
+$("soundBtn").addEventListener("click", () => { soundOn = !soundOn; ls.set("tonys-provning-sound", soundOn); showSound(); });
+showSound();
+
+/* ---------- sound: synthesized drum roll + cymbal ---------- */
+let ac = null, noise = null;
+function unlockAudio() {
+  if (ac) { if (ac.state === "suspended") ac.resume(); return; }
+  try {
+    ac = new (window.AudioContext || window.webkitAudioContext)();
+    noise = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
+    const ch = noise.getChannelData(0);
+    for (let i = 0; i < ch.length; i++) ch[i] = Math.random() * 2 - 1;
+  } catch { ac = null; }
+}
+function hit(t, gain, freq, decay, type = "bandpass") {
+  const src = ac.createBufferSource(); src.buffer = noise;
+  const f = ac.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = .9;
+  const g = ac.createGain();
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + .003); g.gain.exponentialRampToValueAtTime(.001, t + decay);
+  src.connect(f).connect(g).connect(ac.destination);
+  src.start(t); src.stop(t + decay + .05);
+}
+function playRoll(seconds) {
+  if (!ac || !soundOn) return;
+  const t0 = ac.currentTime + .05;
+  let t = 0, i = 0;
+  while (t < seconds) {
+    const p = t / seconds;
+    hit(t0 + t, .12 + .5 * p * p, 1700 + (i % 2) * 300, .07);
+    t += .075 - .045 * p; i++;
+  }
+  hit(t0 + seconds, .9, 6500, 2.2, "highpass");
+  hit(t0 + seconds, .6, 180, .35, "lowpass");
+}
+
+/* ---------- confetti + light snow ---------- */
+const cv = $("fx"), cx = cv.getContext("2d");
+let W = 0, H = 0, flakes = [], bits = [];
+function resize() {
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight; cv.width = W * dpr; cv.height = H * dpr; cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const n = Math.min(120, Math.round(W * H / 16000));
+  while (flakes.length < n) flakes.push({ x: Math.random() * W, y: Math.random() * H, r: Math.random() * 2 + .6, v: Math.random() * .5 + .3, p: Math.random() * 6 });
+  flakes.length = n;
+}
+function burst(place) {
+  if (reducedMotion) return;
+  const colors = ["#f3cf72", "#e3b04f", "#ffffff", "#e2505a", "#3a9a62", "#7fb8e8"];
+  const count = place === 1 ? 320 : 140;
+  for (let i = 0; i < count; i++) {
+    bits.push({ x: W * (.2 + .6 * Math.random()), y: -20 - Math.random() * H * .3, vx: (Math.random() - .5) * 4, vy: Math.random() * 3 + 2,
+      w: Math.random() * 8 + 5, h: Math.random() * 5 + 3, a: Math.random() * 6, va: (Math.random() - .5) * .3, c: colors[i % colors.length], life: 1 });
+  }
+}
+function loop() {
+  cx.clearRect(0, 0, W, H);
+  cx.fillStyle = "#fff";
+  for (const f of flakes) {
+    f.y += f.v; f.p += .01; f.x += Math.sin(f.p) * .3;
+    if (f.y > H + 5) { f.y = -5; f.x = Math.random() * W; }
+    cx.globalAlpha = .55; cx.beginPath(); cx.arc(f.x, f.y, f.r, 0, 6.283); cx.fill();
+  }
+  for (const b of bits) {
+    b.x += b.vx; b.y += b.vy; b.vy += .03; b.a += b.va; if (b.y > H + 30) b.life = 0;
+    cx.globalAlpha = 1; cx.save(); cx.translate(b.x, b.y); cx.rotate(b.a); cx.fillStyle = b.c; cx.fillRect(-b.w / 2, -b.h / 2, b.w, b.h); cx.restore();
+  }
+  bits = bits.filter(b => b.life > 0);
+  requestAnimationFrame(loop);
+}
+addEventListener("resize", resize);
+resize();
+if (!reducedMotion) requestAnimationFrame(loop);
+
+async function drumroll(place) {
+  busy = true;
+  const spot = $("spot");
+  spot.classList.add("drum");
+  const secs = place === 1 ? 3.2 : 2.2;
+  playRoll(secs);
+  await new Promise(r => setTimeout(r, secs * 1000 + 50));
+  spot.classList.remove("drum");
+  spot.classList.add("pop");
+  burst(place);
+  busy = false;
+}
+
+/* ---------- boot + live updates ---------- */
+async function refresh() {
+  try {
+    await fetchCal();
+    if (step < beers.length) renderTasters(beers[step]);
+    else if (step === beers.length) renderReady();
+  } catch {}
+}
+
+(async () => {
+  try {
+    await fetchCal();
+    render();
+    setInterval(refresh, 4000);
+  } catch (e) {
+    const view = $("view");
+    view.className = "center";
+    view.innerHTML = e.message === "pin"
+      ? `<div><h1>Ange koden först</h1><p>Öppna <a href="/" style="color:var(--brass)">kalendern</a> på den här skärmen och knappa in koden, och gå sedan tillbaka hit.</p></div>`
+      : `<div><h1>Något gick fel</h1><p>Kunde inte hämta kalendern. Ladda om sidan.</p></div>`;
+  }
+})();
+</script>
+</body>
+</html>

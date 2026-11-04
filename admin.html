@@ -70,6 +70,10 @@ ol.list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction
 .rating { margin-top: 4px; font-size: 13px; }
 .rating b { font-family: var(--mono); font-weight: 500; color: var(--brass); }
 .rating q { color: var(--muted); font-style: italic; }
+.rating .one { display: block; }
+.people-list { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.people-list li { display: inline-flex; align-items: center; gap: 8px; padding: 4px 6px 4px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); }
+.people-list .cnt { font-family: var(--mono); font-size: 12px; color: var(--muted); }
 .controls { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: end; }
 .empty-note { color: var(--muted); font-size: 14px; padding: 12px; border: 1px dashed var(--line); border-radius: 8px; margin: 0; }
 @media (max-width: 600px) {
@@ -149,6 +153,11 @@ dialog::backdrop { background: rgba(4, 8, 12, .7); }
     <ol class="list" id="doors"></ol>
   </section>
 
+  <section aria-labelledby="peopleTitle">
+    <div class="section-head"><h2 id="peopleTitle">Personer</h2><p>Läggs till från luckorna. Tar du bort någon försvinner hens betyg.</p></div>
+    <ul class="people-list" id="people"></ul>
+  </section>
+
   <section class="reserve" aria-labelledby="reserveTitle">
     <div class="section-head">
       <h2 id="reserveTitle">Reserv</h2>
@@ -226,6 +235,7 @@ function apply(s, keepDraft = false) {
   const open = s.unlocked;
   $("meta").innerHTML = `${s.fakeToday ? "Testdatum" : "Idag"} ${esc(s.today)} · ${open === 0 ? "inga luckor öppna" : `lucka 1–${open} öppna`} · <a href="/">Till kalendern</a>`;
   renderTestDate();
+  renderPeople();
   render();
 }
 
@@ -233,7 +243,7 @@ function beerInfo(b, day) {
   return `
     <div class="name">${esc(b.name)}</div>
     <div class="sub">${b.style ? `<span>${esc(b.style)}</span>` : ""}${b.abv ? `<span>${fmt(b.abv)} %</span>` : ""}${b.cl ? `<span>${fmt(b.cl)} cl</span>` : ""}${b.number ? `<span>art.nr ${esc(b.number)}</span>` : ""}${day && day <= state.unlocked ? '<span class="pill">Öppen</span>' : ""}</div>
-    ${b.rating ? `<div class="rating"><b>★ ${score(b.rating.score)}</b>${b.rating.comment ? ` <q>${esc(b.rating.comment)}</q>` : ""}</div>` : ""}`;
+    ${b.ratings.length ? `<div class="rating"><b>Snitt ★ ${score(b.avg)}</b>${b.ratings.map(r => `<span class="one">${esc(r.taster)} ${score(r.score)}${r.comment ? ` <q>${esc(r.comment)}</q>` : ""}</span>`).join("")}</div>` : ""}`;
 }
 
 function render() {
@@ -253,7 +263,7 @@ function render() {
         <button class="btn icon" type="button" data-act="down" aria-label="Flytta lucka ${day} ned" ${i === DOORS - 1 ? "disabled" : ""}>↓</button>
         ${b ? `<button class="btn" type="button" data-act="edit">Redigera</button>
                <button class="btn" type="button" data-act="out">Till reserv</button>
-               ${b.rating ? '<button class="btn danger" type="button" data-act="clear">Återställ betyg</button>' : ""}` : ""}
+               ${b.ratings.length ? '<button class="btn danger" type="button" data-act="clear">Återställ betyg</button>' : ""}` : ""}
       </div>`;
     li.querySelector('[data-act="up"]').addEventListener("click", () => move(i, i - 1, "up"));
     li.querySelector('[data-act="down"]').addEventListener("click", () => move(i, i + 1, "down"));
@@ -281,7 +291,7 @@ function render() {
           ${empty.map(d => `<option value="${d}">Lucka ${d}</option>`).join("")}
         </select>
         <button class="btn" type="button" data-act="edit">Redigera</button>
-        ${b.rating ? '<button class="btn danger" type="button" data-act="clear">Återställ betyg</button>' : ""}
+        ${b.ratings.length ? '<button class="btn danger" type="button" data-act="clear">Återställ betyg</button>' : ""}
         <button class="btn danger" type="button" data-act="delete">Ta bort</button>
       </div>`;
     li.querySelector("select").addEventListener("change", e => {
@@ -308,7 +318,7 @@ function wireBeerButtons(li, b, onOut) {
   if (out && onOut) out.addEventListener("click", onOut);
   const clr = li.querySelector('[data-act="clear"]');
   if (clr) armable(clr, "Säker? Tryck igen", async () => {
-    try { apply(await api("DELETE", `/api/admin/ratings/${b.id}`), true); setStatus(`Betyget för ${b.name} är återställt.`, "ok"); }
+    try { apply(await api("DELETE", `/api/admin/ratings/${b.id}`), true); setStatus(`Betygen för ${b.name} är återställda.`, "ok"); }
     catch (e) { setStatus(`Kunde inte återställa: ${e.message}`, "err"); }
   });
 }
@@ -397,6 +407,24 @@ form.addEventListener("submit", async e => {
 });
 $("formCancel").addEventListener("click", () => dlg.close());
 $("addBeer").addEventListener("click", () => openForm(null));
+
+/* ---------- people ---------- */
+function renderPeople() {
+  const ul = $("people");
+  ul.innerHTML = "";
+  if (!state.tasters.length) { ul.innerHTML = '<li class="empty-note">Inga personer än.</li>'; return; }
+  for (const t of state.tasters) {
+    const n = state.beers.reduce((a, b) => a + b.ratings.filter(r => r.tasterId === t.id).length, 0);
+    const li = document.createElement("li");
+    li.innerHTML = `<span></span><span class="cnt">${n} betyg</span><button class="btn danger" type="button">Ta bort</button>`;
+    li.firstChild.textContent = t.name;
+    armable(li.querySelector("button"), "Säker?", async () => {
+      try { apply(await api("DELETE", `/api/admin/tasters/${t.id}`), true); setStatus(`${t.name} är borttagen.`, "ok"); }
+      catch (e) { setStatus(`Kunde inte ta bort: ${e.message}`, "err"); }
+    });
+    ul.appendChild(li);
+  }
+}
 
 /* ---------- test date ---------- */
 const fmtDate = d => new Date(d + "T12:00:00").toLocaleDateString("sv-SE", { day: "numeric", month: "long", year: "numeric" });

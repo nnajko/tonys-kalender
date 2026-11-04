@@ -108,6 +108,20 @@ dialog::backdrop { background: rgba(4, 8, 12, .7); }
 .score-row output small { font-family: var(--mono); font-size: 12px; color: var(--muted); }
 .rate textarea { font: inherit; font-size: 15px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); resize: vertical; min-height: 72px; }
 .rate textarea:focus-visible, .score-row input:focus-visible { outline: 3px solid var(--brass); outline-offset: 1px; }
+.who-rates { display: flex; flex-direction: column; gap: 8px; }
+.who-rates .lbl { font-weight: 600; font-size: 14px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font: inherit; font-size: 14px; font-weight: 600; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; }
+.chip[aria-pressed="true"] { background: var(--brass); border-color: var(--brass); color: #1a1206; }
+.chip.add { color: var(--muted); border-style: dashed; }
+.chip:focus-visible { outline: 3px solid var(--brass); outline-offset: 2px; }
+.add-taster { display: flex; gap: 6px; }
+.add-taster input { flex: 1; min-width: 0; font: inherit; font-size: 15px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); }
+.others { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--muted); }
+.others b { color: var(--ink); font-weight: 600; }
+.others .sc { font-family: var(--mono); color: var(--brass); }
+.tv-link { display: inline-block; margin-top: 8px; font-family: var(--body); font-size: 14px; font-weight: 600; color: var(--brass); }
+.toplist .people { display: block; margin-top: 2px; font-family: var(--mono); font-size: 12px; color: var(--muted); }
 .save-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .save-msg { font-size: 13px; color: var(--muted); }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; }
@@ -241,7 +255,10 @@ footer { font-size: 13px; color: var(--muted); }
       <h1>Tonys kalender</h1>
       <p class="lede">En ny ölstil varje dag, från en salt gose den 1 december till ett lagrat norskt julöl på julafton. Varje lucka går att öppna från och med sitt datum.</p>
     </div>
-    <p class="status" id="status" aria-live="polite"></p>
+    <div>
+      <p class="status" id="status" aria-live="polite"></p>
+      <a class="tv-link" id="tvLink" href="/provning" hidden>Öppna provsmakningen för tv:n →</a>
+    </div>
   </header>
 
   <div class="grid skeleton" id="grid" aria-label="Kalenderluckor"></div>
@@ -278,7 +295,15 @@ footer { font-size: 13px; color: var(--muted); }
         <p id="dlgFact"></p>
       </aside>
       <form class="rate" id="rateForm">
-        <label for="score">Ditt betyg</label>
+        <div class="who-rates">
+          <span class="lbl" id="whoLbl">Vem betygsätter?</span>
+          <div class="chips" id="tasterChips" role="group" aria-labelledby="whoLbl"></div>
+          <div class="add-taster" id="addTaster" hidden>
+            <input id="newTaster" maxlength="30" placeholder="Namn" autocomplete="off" aria-label="Namn på ny person">
+            <button class="btn" type="button" id="addTasterBtn">Lägg till</button>
+          </div>
+        </div>
+        <label for="score">Betyg</label>
         <div class="score-row">
           <input type="range" id="score" min="0" max="5" step="0.1" value="2.5">
           <output id="scoreOut" for="score">2,5 <small>/ 5</small></output>
@@ -289,6 +314,7 @@ footer { font-size: 13px; color: var(--muted); }
           <button class="btn primary" type="submit" id="saveBtn">Spara betyg</button>
           <span class="save-msg" id="saveMsg" aria-live="polite"></span>
         </div>
+        <ul class="others" id="others"></ul>
       </form>
       <div class="actions">
         <a class="btn" id="dlgLink" href="#" target="_blank" rel="noopener">Läs mer på systembolaget.se</a>
@@ -300,7 +326,7 @@ footer { font-size: 13px; color: var(--muted); }
 
 <script>
 const ORDER = [7,19,2,13,22,10,4,16,24,1,11,20,15,6,9,21,3,18,12,23,5,14,17,8];
-const KEYS = { opened: "tonys-kalender-opened", intro: "tonys-kalender-intro", musicOff: "tonys-kalender-music-off" };
+const KEYS = { opened: "tonys-kalender-opened", intro: "tonys-kalender-intro", musicOff: "tonys-kalender-music-off", taster: "tonys-kalender-taster" };
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const ls = {
@@ -474,6 +500,7 @@ function renderStatus() {
   } else {
     el.textContent = "Alla luckor är öppna. God jul!";
   }
+  document.getElementById("tvLink").hidden = cal.unlocked < 24;
   if (cal.testMode) el.insertAdjacentHTML("beforeend", `<span class="testmode">Testläge: ${cal.today}</span>`);
 }
 
@@ -491,12 +518,14 @@ function renderGrid() {
       btn.classList.add("open");
       btn.style.setProperty("--beer", beer.color);
       btn.style.setProperty("--on-beer", onBeer(beer.color));
-      const rating = byDay.get(n).rating;
+      const d = byDay.get(n);
+      const rating = d.avg != null;
       btn.innerHTML = `<span class="n">${n}</span><span class="meta"><span class="hint"></span><span class="name"></span>${rating ? '<span class="stars"></span>' : ""}</span>`;
       btn.querySelector(".hint").textContent = beer.style;
       btn.querySelector(".name").textContent = beer.name;
-      if (rating) btn.querySelector(".stars").textContent = `★ ${score(rating.score)}`;
-      btn.setAttribute("aria-label", `Lucka ${n}: ${beer.name}${rating ? `, betyg ${score(rating.score)}` : ""}`);
+      const count = (d.ratings || []).length;
+      if (rating) btn.querySelector(".stars").textContent = `★ ${score(d.avg)}${count > 1 ? ` · ${count} betyg` : ""}`;
+      btn.setAttribute("aria-label", `Lucka ${n}: ${beer.name}${rating ? `, snittbetyg ${score(d.avg)}` : ""}`);
     } else if (beer) {
       btn.innerHTML = `<span class="n">${n}</span><span class="hint">Öppna</span>`;
       btn.setAttribute("aria-label", `Öppna lucka ${n}`);
@@ -522,27 +551,33 @@ function renderTop() {
   const show = cal && cal.unlocked >= 24 && opened.has(24);
   topEl.hidden = !show;
   if (!show) return;
-  const rows = cal.doors.filter(d => d.beer).sort((a, b) =>
-    (b.rating ? b.rating.score : -1) - (a.rating ? a.rating.score : -1) || a.day - b.day);
-  const rated = rows.filter(d => d.rating).length;
+  const rows = cal.doors.filter(d => d.beer).sort((a, b) => (b.avg ?? -1) - (a.avg ?? -1) || a.day - b.day);
+  const rated = rows.filter(d => d.avg != null).length;
+  const many = cal.tasters.length > 1;
   document.getElementById("topLede").textContent = rated === 0
     ? "Betygsätt ölen i luckorna, så rankas de här från bäst till sämst."
-    : `Alla ${rows.length} öl, från bäst till sämst enligt dina betyg.${rated < rows.length ? ` ${rows.length - rated} är inte betygsatta än.` : ""}`;
+    : `Alla ${rows.length} öl, från bäst till sämst enligt ${many ? "ert snittbetyg" : "dina betyg"}.${rated < rows.length ? ` ${rows.length - rated} är inte betygsatta än.` : ""}`;
   const list = document.getElementById("toplist");
   list.innerHTML = "";
   let rank = 0;
   for (const d of rows) {
     const li = document.createElement("li");
-    if (d.rating) rank++;
-    li.className = d.rating ? (rank <= 3 ? "podium" : "") : "unrated";
+    const has = d.avg != null;
+    if (has) rank++;
+    li.className = has ? (rank <= 3 ? "podium" : "") : "unrated";
     li.innerHTML = `
-      <span class="rank">${d.rating ? rank : "–"}</span>
+      <span class="rank">${has ? rank : "–"}</span>
       <span class="swatch" style="--c:${d.beer.color}"></span>
-      <span class="who"><span class="nm"></span><br><span class="sty"></span>${d.rating && d.rating.comment ? "<q></q>" : ""}</span>
-      <span class="sc">${d.rating ? `${score(d.rating.score)} <small>/ 5</small>` : "Ej betygsatt"}</span>`;
+      <span class="who"><span class="nm"></span><br><span class="sty"></span>${many && has ? '<span class="people"></span>' : ""}</span>
+      <span class="sc">${has ? `${score(d.avg)} <small>/ 5</small>` : "Ej betygsatt"}</span>`;
     li.querySelector(".nm").textContent = d.beer.name;
     li.querySelector(".sty").textContent = `Lucka ${d.day} · ${d.beer.style}`;
-    if (d.rating && d.rating.comment) li.querySelector("q").textContent = d.rating.comment;
+    if (many && has) li.querySelector(".people").textContent = d.ratings.map(r => `${r.taster} ${score(r.score)}`).join(" · ");
+    for (const r of (d.ratings || []).filter(r => r.comment)) {
+      const q = document.createElement("q");
+      q.textContent = many ? `${r.comment} – ${r.taster}` : r.comment;
+      li.querySelector(".who").appendChild(q);
+    }
     list.appendChild(li);
   }
 }
@@ -555,6 +590,75 @@ const commentEl = document.getElementById("comment");
 const saveMsg = document.getElementById("saveMsg");
 const saveBtn = document.getElementById("saveBtn");
 let currentDay = 0;
+let tasterId = ls.get(KEYS.taster, 0);
+const chipsEl = document.getElementById("tasterChips");
+const addBox = document.getElementById("addTaster");
+const newTaster = document.getElementById("newTaster");
+
+const doorOf = day => cal.doors.find(x => x.day === day);
+const ratingFor = (day, tid) => (doorOf(day)?.ratings || []).find(r => r.tasterId === tid);
+
+function ensureTaster() {
+  if (!cal.tasters.some(t => t.id === tasterId)) tasterId = cal.tasters.length === 1 ? cal.tasters[0].id : 0;
+}
+
+function renderChips() {
+  chipsEl.innerHTML = "";
+  for (const t of cal.tasters) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "chip"; b.textContent = t.name;
+    b.setAttribute("aria-pressed", String(t.id === tasterId));
+    b.addEventListener("click", () => selectTaster(t.id));
+    chipsEl.appendChild(b);
+  }
+  const add = document.createElement("button");
+  add.type = "button"; add.className = "chip add"; add.textContent = "+ Ny person";
+  add.addEventListener("click", () => { addBox.hidden = false; newTaster.focus(); });
+  chipsEl.appendChild(add);
+}
+
+function renderOthers() {
+  const ul = document.getElementById("others");
+  ul.innerHTML = "";
+  for (const r of (doorOf(currentDay)?.ratings || []).filter(r => r.tasterId !== tasterId)) {
+    const li = document.createElement("li");
+    li.innerHTML = `<b></b> <span class="sc">${score(r.score)}</span> <span class="c"></span>`;
+    li.querySelector("b").textContent = r.taster;
+    li.querySelector(".c").textContent = r.comment ? `– ${r.comment}` : "";
+    ul.appendChild(li);
+  }
+}
+
+function selectTaster(id) {
+  tasterId = id;
+  ls.set(KEYS.taster, id);
+  fillRating(ratingFor(currentDay, id));
+  renderChips();
+  renderOthers();
+}
+
+async function addTaster() {
+  const name = newTaster.value.trim();
+  if (!name) { newTaster.focus(); return; }
+  try {
+    const res = await fetch("/api/tasters", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
+    if (!res.ok) throw new Error((await res.text()).trim() || res.status);
+    const t = await res.json();
+    if (!cal.tasters.some(x => x.id === t.id)) cal.tasters.push(t);
+    cal.tasters.sort((a, b) => a.name.localeCompare(b.name, "sv"));
+    newTaster.value = ""; addBox.hidden = true;
+    selectTaster(t.id);
+  } catch (err) {
+    saveMsg.textContent = `Kunde inte lägga till: ${err.message}`;
+  }
+}
+document.getElementById("addTasterBtn").addEventListener("click", addTaster);
+newTaster.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); addTaster(); } });
+
+function recomputeAvg(d) {
+  const rs = d.ratings || [];
+  d.avg = rs.length ? Math.round(rs.reduce((a, r) => a + r.score, 0) / rs.length * 100) / 100 : null;
+}
 
 function showScore() { scoreOut.innerHTML = `${score(+scoreEl.value)} <small>/ 5</small>`; }
 scoreEl.addEventListener("input", () => { showScore(); saveMsg.textContent = ""; });
@@ -564,23 +668,28 @@ function fillRating(r) {
   scoreEl.value = r ? r.score : 2.5;
   commentEl.value = r ? r.comment : "";
   showScore();
-  saveMsg.textContent = r ? `Sparat ${new Date(r.updated).toLocaleDateString("sv-SE", { day: "numeric", month: "long" })}` : "Inte betygsatt än";
+  saveMsg.textContent = !tasterId ? "Välj vem som betygsätter." : r ? `Sparat ${new Date(r.updated).toLocaleDateString("sv-SE", { day: "numeric", month: "long" })}` : "Inte betygsatt än";
 }
 
 document.getElementById("rateForm").addEventListener("submit", async e => {
   e.preventDefault();
+  if (!tasterId) { saveMsg.textContent = "Välj vem som betygsätter först."; return; }
   saveBtn.disabled = true;
   saveMsg.textContent = "Sparar…";
   try {
     const res = await fetch(`/api/rating/${currentDay}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ score: +scoreEl.value, comment: commentEl.value }),
+      body: JSON.stringify({ taster: tasterId, score: +scoreEl.value, comment: commentEl.value }),
     });
     if (!res.ok) throw new Error((await res.text()).trim() || res.status);
     const r = await res.json();
-    const d = cal.doors.find(x => x.day === currentDay);
-    if (d) d.rating = r;
+    r.taster = cal.tasters.find(t => t.id === r.tasterId)?.name || "";
+    const d = doorOf(currentDay);
+    if (d) {
+      d.ratings = (d.ratings || []).filter(x => x.tasterId !== r.tasterId).concat(r).sort((a, b) => a.taster.localeCompare(b.taster, "sv"));
+      recomputeAvg(d);
+    }
     saveMsg.textContent = "Sparat!";
     renderGrid();
     renderTop();
@@ -593,7 +702,11 @@ document.getElementById("rateForm").addEventListener("submit", async e => {
 
 function openDoor(n, b) {
   currentDay = n;
-  fillRating(cal.doors.find(x => x.day === n)?.rating);
+  ensureTaster();
+  addBox.hidden = true;
+  renderChips();
+  fillRating(ratingFor(n, tasterId));
+  renderOthers();
   opened.add(n);
   ls.set(KEYS.opened, [...opened]);
   document.getElementById("dlgGlass").style.setProperty("--beer", b.color);

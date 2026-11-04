@@ -25,6 +25,7 @@ func handlePutRating(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var in struct {
+		Taster  int64   `json:"taster"`
 		Score   float64 `json:"score"`
 		Comment string  `json:"comment"`
 	}
@@ -43,6 +44,14 @@ func handlePutRating(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if ok, err := db.tasterExists(r.Context(), in.Taster); err != nil {
+		serverError(w, err)
+		return
+	} else if !ok {
+		http.Error(w, "välj vem som betygsätter", http.StatusBadRequest)
+		return
+	}
+
 	beerID, err := db.beerIDAtDoor(r.Context(), day)
 	if errors.Is(err, errNotFound) {
 		http.Error(w, "luckan är tom", http.StatusNotFound)
@@ -52,12 +61,45 @@ func handlePutRating(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	rating := Rating{Score: math.Round(in.Score*10) / 10, Comment: comment, Updated: time.Now().UTC()}
+	rating := Rating{TasterID: in.Taster, Score: math.Round(in.Score*10) / 10, Comment: comment, Updated: time.Now().UTC()}
 	if err := db.setRating(r.Context(), beerID, rating); err != nil {
 		serverError(w, err)
 		return
 	}
 	writeJSON(w, rating)
+}
+
+const maxTasters = 30
+
+func handleCreateTaster(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&in); err != nil {
+		http.Error(w, "ogiltig data", http.StatusBadRequest)
+		return
+	}
+	name := strings.Join(strings.Fields(in.Name), " ")
+	if name == "" || utf8.RuneCountInString(name) > 30 {
+		http.Error(w, "namnet ska vara 1–30 tecken", http.StatusBadRequest)
+		return
+	}
+	list, err := db.tasters(r.Context())
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	if len(list) >= maxTasters {
+		http.Error(w, "det får inte vara fler än 30 personer", http.StatusBadRequest)
+		return
+	}
+	t, err := db.createTaster(r.Context(), name)
+	if err != nil && !errors.Is(err, errTasterExists) {
+		serverError(w, err)
+		return
+	}
+	// An existing name is not an error: picking "Anna" twice should just select Anna.
+	writeJSON(w, t)
 }
 
 func writeJSON(w http.ResponseWriter, v any) {

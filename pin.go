@@ -134,6 +134,14 @@ func (g *pinGate) protectMedia(next http.Handler) http.Handler {
 	})
 }
 
+// serveFile serves a static page; the page itself handles the PIN prompt via the API.
+func (g *pinGate) serveFile(site fs.FS, name string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache")
+		http.ServeFileFS(w, r, site, name)
+	}
+}
+
 func (g *pinGate) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if g.pin == "" {
 		writeJSON(w, map[string]bool{"ok": true})
