@@ -2,11 +2,13 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"embed"
 	"io/fs"
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"time"
 	_ "time/tzdata" // distroless image has no zoneinfo
@@ -17,8 +19,7 @@ var staticFiles embed.FS
 
 var (
 	stockholm *time.Location
-	ratings   *ratingStore
-	order     *orderStore
+	db        *store
 )
 
 type door struct {
@@ -67,18 +68,26 @@ func handleCalendar(w http.ResponseWriter, r *http.Request) {
 	t := now()
 	n := unlockedDays(t, year)
 
-	c := calendar{Year: year, Today: t.Format("2006-01-02"), Unlocked: n, Doors: make([]door, 0, len(beers))}
-	for i, num := range order.list() {
+	doors, err := db.doors(r.Context())
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	c := calendar{Year: year, Today: t.Format("2006-01-02"), Unlocked: n, Doors: make([]door, 0, doorCount)}
+	for i, row := range doors {
 		d := door{Day: i + 1}
-		if d.Day <= n {
-			d.Beer = beerByNumber[num]
-			if r, ok := ratings.get(num); ok {
-				d.Rating = &r
-			}
+		if d.Day <= n && row != nil {
+			d.Beer = &row.Beer
+			d.Rating = row.Rating
 		}
 		c.Doors = append(c.Doors, d)
 	}
 	writeJSON(w, c)
+}
+
+func serverError(w http.ResponseWriter, err error) {
+	log.Printf("fel: %v", err)
+	http.Error(w, "något gick fel på servern", http.StatusInternalServerError)
 }
 
 func securityHeaders(next http.Handler) http.Handler {
@@ -103,12 +112,10 @@ func main() {
 	if err := os.MkdirAll(dataDir, 0o755); err != nil {
 		log.Fatal(err)
 	}
-	if ratings, err = openRatings(dataDir); err != nil {
+	if db, err = openStore(dataDir); err != nil {
 		log.Fatal(err)
 	}
-	if order, err = openOrder(dataDir); err != nil {
-		log.Fatal(err)
-	}
+	go runBackups(context.Background(), filepath.Join(dataDir, "backups"))
 
 	site, err := fs.Sub(staticFiles, "static")
 	if err != nil {
@@ -117,7 +124,7 @@ func main() {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/calendar", handleCalendar)
-	mux.HandleFunc("PUT /api/rating/{day}", ratings.handlePut)
+	mux.HandleFunc("PUT /api/rating/{day}", handlePutRating)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
 	registerAdmin(mux, newAuth(os.Getenv("ADMIN_PASSWORD")))
 	mux.Handle("GET /", http.FileServerFS(site))

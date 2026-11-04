@@ -1,6 +1,7 @@
 # Pick the front door with COMPOSE_PROFILES in .env: "tunnel" (Cloudflare Tunnel) or "caddy" (own ports 80/443).
 services:
   app:
+    image: ghcr.io/nnajko/tonys-kalender:${IMAGE_TAG:-latest}
     build: .
     restart: unless-stopped
     environment:
@@ -23,11 +24,13 @@ services:
     command:
       - sh
       - -c
+      # The app writes consistent snapshots to /data/backups; copy them out and keep KEEP_DAYS.
       - |
         while true; do
-          tar -czf /backups/kalender-$$(date +%Y-%m-%d_%H%M).tar.gz -C /data .
-          find /backups -name 'kalender-*.tar.gz' -mtime +$$KEEP_DAYS -delete
-          sleep 86400
+          sleep 120
+          cp -u /data/backups/kalender-*.db /backups/ 2>/dev/null
+          find /backups -name 'kalender-*' -mtime +$$KEEP_DAYS -delete
+          sleep 3480
         done
 
   tunnel:

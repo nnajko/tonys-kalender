@@ -3,84 +3,19 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"io/fs"
 	"math"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 )
 
 const maxCommentRunes = 1000
 
-type Rating struct {
-	Score   float64   `json:"score"`
-	Comment string    `json:"comment"`
-	Updated time.Time `json:"updated"`
-}
-
-// ratingStore is keyed by beer product number so ratings follow the beer when doors are reordered.
-type ratingStore struct {
-	mu   sync.Mutex
-	path string
-	data map[string]Rating
-}
-
-func openRatings(dir string) (*ratingStore, error) {
-	s := &ratingStore{path: filepath.Join(dir, "ratings.json"), data: map[string]Rating{}}
-	b, err := os.ReadFile(s.path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return s, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return s, json.Unmarshal(b, &s.data)
-}
-
-func (s *ratingStore) get(num string) (Rating, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	r, ok := s.data[num]
-	return r, ok
-}
-
-func (s *ratingStore) saveLocked() error {
-	b, err := json.MarshalIndent(s.data, "", "  ")
-	if err != nil {
-		return err
-	}
-	return writeAtomic(s.path, b)
-}
-
-func (s *ratingStore) set(num string, r Rating) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.data[num] = r
-	return s.saveLocked()
-}
-
-func (s *ratingStore) remove(num string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	delete(s.data, num)
-	return s.saveLocked()
-}
-
-func (s *ratingStore) clear() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.data = map[string]Rating{}
-	return s.saveLocked()
-}
-
-func (s *ratingStore) handlePut(w http.ResponseWriter, r *http.Request) {
+func handlePutRating(w http.ResponseWriter, r *http.Request) {
 	day, err := strconv.Atoi(r.PathValue("day"))
-	if err != nil || day < 1 || day > 24 {
+	if err != nil || day < 1 || day > doorCount {
 		http.Error(w, "ogiltig lucka", http.StatusBadRequest)
 		return
 	}
@@ -108,9 +43,18 @@ func (s *ratingStore) handlePut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	beerID, err := db.beerIDAtDoor(r.Context(), day)
+	if errors.Is(err, errNotFound) {
+		http.Error(w, "luckan är tom", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		serverError(w, err)
+		return
+	}
 	rating := Rating{Score: math.Round(in.Score*10) / 10, Comment: comment, Updated: time.Now().UTC()}
-	if err := s.set(order.numberForDay(day), rating); err != nil {
-		http.Error(w, "kunde inte spara", http.StatusInternalServerError)
+	if err := db.setRating(r.Context(), beerID, rating); err != nil {
+		serverError(w, err)
 		return
 	}
 	writeJSON(w, rating)

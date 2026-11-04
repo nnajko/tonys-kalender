@@ -1,6 +1,7 @@
 package main
 
-type Beer struct {
+// seedBeer is the initial calendar, inserted into an empty database.
+type seedBeer struct {
 	Number  string  `json:"number"`
 	Name    string  `json:"name"`
 	Style   string  `json:"style"`
@@ -12,7 +13,7 @@ type Beer struct {
 	Fact    string  `json:"fact"`
 }
 
-var beers = []Beer{
+var seedBeers = []seedBeer{
 	{"1339503", "Freigeist Ur Gose", "Gose", "Tyskland", 5, 33, "#e8d68a",
 		"Gose är en gammal tysk stil av syrlig veteöl med salt och koriander. Den här är lätt salt och kryddig, med citrus, kanel och örter.", ""},
 	{"122035", "Nya Carnegie Kellerbier", "Kellerbier", "Sverige", 5.9, 33, "#e3b64c",

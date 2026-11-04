@@ -1,6 +1,6 @@
 package main
 
-// Keyed by position in the default order (beers slice).
+// Keyed by door in the seed order.
 var facts = map[int]string{
 	1:  "Gose har fått sitt namn efter floden Gose i Goslar i Niedersachsen. Stilen var nästan utdöd under 1900-talet innan den väcktes till liv igen.",
 	2:  "”Keller” betyder källare. I Franken serverades ölet direkt från lagringskällarna, och ölträdgårdarna byggdes ofta ovanpå dem så att ölet hölls kallt.",
@@ -29,7 +29,7 @@ var facts = map[int]string{
 }
 
 func init() {
-	for i := range beers {
-		beers[i].Fact = facts[i+1]
+	for i := range seedBeers {
+		seedBeers[i].Fact = facts[i+1]
 	}
 }

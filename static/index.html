@@ -465,6 +465,10 @@ function renderGrid() {
     } else if (beer) {
       btn.innerHTML = `<span class="n">${n}</span><span class="hint">Öppna</span>`;
       btn.setAttribute("aria-label", `Öppna lucka ${n}`);
+    } else if (n <= cal.unlocked) {
+      btn.innerHTML = `<span class="n">${n}</span><span class="hint">Tom</span>`;
+      btn.setAttribute("aria-label", `Lucka ${n} är tom`);
+      btn.disabled = true;
     } else {
       btn.innerHTML = `<span class="n">${n}</span><span class="hint">${n} dec</span>`;
       btn.setAttribute("aria-label", `Lucka ${n}, öppnas ${n} december`);
@@ -570,7 +574,9 @@ function openDoor(n, b) {
   document.getElementById("dlgDesc").textContent = b.text;
   document.getElementById("dlgFact").textContent = b.fact || "";
   document.getElementById("dlgFactBox").hidden = !b.fact;
-  document.getElementById("dlgLink").href = `https://www.systembolaget.se/${encodeURIComponent(b.number)}/`;
+  const link = document.getElementById("dlgLink");
+  link.hidden = !b.number;
+  if (b.number) link.href = `https://www.systembolaget.se/${encodeURIComponent(b.number)}/`;
   if (typeof dlg.showModal === "function") dlg.showModal(); else dlg.setAttribute("open", "");
   renderGrid();
   renderTop();

@@ -3,38 +3,80 @@ package main
 import (
 	_ "embed"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
 	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+	"unicode/utf8"
 )
 
 //go:embed admin.html
 var adminPage []byte
 
-type adminDoor struct {
-	Day    int     `json:"day"`
-	Beer   *Beer   `json:"beer"`
-	Rating *Rating `json:"rating,omitempty"`
+func adminState(w http.ResponseWriter, r *http.Request) {
+	beers, err := db.beers(r.Context())
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	if beers == nil {
+		beers = []beerRow{}
+	}
+	writeJSON(w, map[string]any{
+		"beers":    beers,
+		"unlocked": unlockedDays(now(), calendarYear()),
+		"today":    now().Format("2006-01-02"),
+	})
 }
 
-func adminState() map[string]any {
-	nums := order.list()
-	doors := make([]adminDoor, len(nums))
-	for i, num := range nums {
-		d := adminDoor{Day: i + 1, Beer: beerByNumber[num]}
-		if r, ok := ratings.get(num); ok {
-			d.Rating = &r
-		}
-		doors[i] = d
+var (
+	colorRe  = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+	numberRe = regexp.MustCompile(`^[0-9]{0,12}$`)
+)
+
+func decodeBeer(r *http.Request) (Beer, error) {
+	var b Beer
+	if r.Header.Get("Content-Type") != "application/json" {
+		return b, errors.New("fel innehållstyp")
 	}
-	return map[string]any{
-		"doors":        doors,
-		"defaultOrder": defaultOrder(),
-		"unlocked":     unlockedDays(now(), calendarYear()),
-		"today":        now().Format("2006-01-02"),
+	if err := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 16<<10)).Decode(&b); err != nil {
+		return b, errors.New("ogiltig data")
 	}
+	trim := func(s *string) { *s = strings.TrimSpace(*s) }
+	for _, s := range []*string{&b.Number, &b.Name, &b.Style, &b.Country, &b.Color, &b.Text, &b.Fact} {
+		trim(s)
+	}
+	b.Color = strings.ToLower(b.Color)
+	switch {
+	case b.Name == "":
+		return b, errors.New("namn saknas")
+	case utf8.RuneCountInString(b.Name) > 100:
+		return b, errors.New("namnet är för långt")
+	case utf8.RuneCountInString(b.Style) > 60 || utf8.RuneCountInString(b.Country) > 40:
+		return b, errors.New("stil eller land är för långt")
+	case !numberRe.MatchString(b.Number):
+		return b, errors.New("artikelnumret får bara innehålla siffror")
+	case !colorRe.MatchString(b.Color):
+		return b, errors.New("färgen ska vara på formen #rrggbb")
+	case math.IsNaN(b.ABV) || b.ABV < 0 || b.ABV > 70:
+		return b, errors.New("alkoholhalten ska vara mellan 0 och 70 %")
+	case math.IsNaN(b.Cl) || b.Cl < 0 || b.Cl > 300:
+		return b, errors.New("volymen ska vara mellan 0 och 300 cl")
+	case utf8.RuneCountInString(b.Text) > 1000 || utf8.RuneCountInString(b.Fact) > 1000:
+		return b, errors.New("beskrivning och fakta får vara högst 1000 tecken")
+	}
+	return b, nil
+}
+
+func pathID(r *http.Request) (int64, error) {
+	return strconv.ParseInt(r.PathValue("id"), 10, 64)
 }
 
 func registerAdmin(mux *http.ServeMux, a *auth) {
-	requireAdmin := a.requireAdmin
+	guard := a.requireAdmin
 
 	mux.HandleFunc("GET /admin", func(w http.ResponseWriter, r *http.Request) {
 		if !a.enabled() {
@@ -58,41 +100,96 @@ func registerAdmin(mux *http.ServeMux, a *auth) {
 	})
 	mux.HandleFunc("POST /admin/logout", a.handleLogout)
 
-	mux.HandleFunc("GET /api/admin/state", requireAdmin(func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, adminState())
-	}))
+	mux.HandleFunc("GET /api/admin/state", guard(adminState))
 
-	mux.HandleFunc("PUT /api/admin/order", requireAdmin(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("PUT /api/admin/doors", guard(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Content-Type") != "application/json" {
 			http.Error(w, "fel innehållstyp", http.StatusUnsupportedMediaType)
 			return
 		}
-		var nums []string
-		r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
-		if err := json.NewDecoder(r.Body).Decode(&nums); err != nil {
-			http.Error(w, "ogiltig data", http.StatusBadRequest)
+		var ids []int64
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&ids); err != nil || len(ids) != doorCount {
+			http.Error(w, fmt.Sprintf("skicka exakt %d luckor", doorCount), http.StatusBadRequest)
 			return
 		}
-		if err := order.set(nums); err != nil {
+		var doors [doorCount]int64
+		copy(doors[:], ids)
+		if err := db.setDoors(r.Context(), doors); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		writeJSON(w, adminState())
+		adminState(w, r)
 	}))
 
-	mux.HandleFunc("DELETE /api/admin/ratings/{number}", requireAdmin(func(w http.ResponseWriter, r *http.Request) {
-		if err := ratings.remove(r.PathValue("number")); err != nil {
-			http.Error(w, "kunde inte spara", http.StatusInternalServerError)
+	mux.HandleFunc("POST /api/admin/beers", guard(func(w http.ResponseWriter, r *http.Request) {
+		b, err := decodeBeer(r)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		writeJSON(w, adminState())
+		if _, err := db.createBeer(r.Context(), b); err != nil {
+			serverError(w, err)
+			return
+		}
+		adminState(w, r)
 	}))
 
-	mux.HandleFunc("DELETE /api/admin/ratings", requireAdmin(func(w http.ResponseWriter, r *http.Request) {
-		if err := ratings.clear(); err != nil {
-			http.Error(w, "kunde inte spara", http.StatusInternalServerError)
+	mux.HandleFunc("PUT /api/admin/beers/{id}", guard(func(w http.ResponseWriter, r *http.Request) {
+		id, err := pathID(r)
+		if err != nil {
+			http.NotFound(w, r)
 			return
 		}
-		writeJSON(w, adminState())
+		b, err := decodeBeer(r)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		b.ID = id
+		if err := db.updateBeer(r.Context(), b); errors.Is(err, errNotFound) {
+			http.Error(w, "ölet finns inte", http.StatusNotFound)
+			return
+		} else if err != nil {
+			serverError(w, err)
+			return
+		}
+		adminState(w, r)
+	}))
+
+	mux.HandleFunc("DELETE /api/admin/beers/{id}", guard(func(w http.ResponseWriter, r *http.Request) {
+		id, err := pathID(r)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		if err := db.deleteBeer(r.Context(), id); errors.Is(err, errNotFound) {
+			http.Error(w, "ölet finns inte", http.StatusNotFound)
+			return
+		} else if err != nil {
+			serverError(w, err)
+			return
+		}
+		adminState(w, r)
+	}))
+
+	mux.HandleFunc("DELETE /api/admin/ratings/{id}", guard(func(w http.ResponseWriter, r *http.Request) {
+		id, err := pathID(r)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		if err := db.deleteRating(r.Context(), id); err != nil {
+			serverError(w, err)
+			return
+		}
+		adminState(w, r)
+	}))
+
+	mux.HandleFunc("DELETE /api/admin/ratings", guard(func(w http.ResponseWriter, r *http.Request) {
+		if err := db.clearRatings(r.Context()); err != nil {
+			serverError(w, err)
+			return
+		}
+		adminState(w, r)
 	}))
 }
