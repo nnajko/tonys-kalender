@@ -169,6 +169,10 @@ footer { font-size: 13px; color: var(--muted); }
 .intro .fade:nth-child(3) { animation-delay: .5s; }
 .intro .fade:nth-child(4) { animation-delay: .75s; }
 .intro .fade:nth-child(5) { animation-delay: 1s; }
+.intro .fade:nth-child(6) { animation-delay: 1.25s; }
+.sound-hint { display: inline-flex; align-items: center; gap: 8px; margin: 0; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--line); background: rgba(13, 22, 32, .55); color: var(--ink); font-size: 15px; font-weight: 600; }
+.sound-hint svg { width: 20px; height: 20px; fill: var(--brass); flex: none; animation: ring 1.6s ease-in-out 2s infinite; }
+@keyframes ring { 0%, 60%, 100% { transform: scale(1); } 30% { transform: scale(1.18); } }
 @keyframes rise { from { opacity: 0; transform: translateY(16px); } }
 
 .pin-form { display: flex; flex-direction: column; align-items: center; gap: 14px; }
@@ -199,7 +203,7 @@ footer { font-size: 13px; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) {
   .door, .intro { transition: none; }
   .door:hover:not(:disabled) { transform: none; }
-  .lights i, .grid.reveal .door, .gift, .pin-form.shake .pin-input, .intro .fade, .intro .btn.primary, .music .eq span { animation: none; }
+  .lights i, .grid.reveal .door, .gift, .pin-form.shake .pin-input, .sound-hint svg, .intro .fade, .intro .btn.primary, .music .eq span { animation: none; }
   .gift .lid { transition: none; }
 }
 </style>
@@ -224,6 +228,7 @@ footer { font-size: 13px; color: var(--muted); }
     <div class="gift fade" id="gift" aria-hidden="true"><div class="box"></div><div class="lid"><div class="bow"></div></div></div>
     <h2 class="fade">Grattis på fars dag, Tony!</h2>
     <p class="msg fade">I paketet ligger 24 luckor med 24 olika öl, en för varje dag fram till julafton.</p>
+    <p class="sound-hint fade"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9H3z"/><path d="M16.5 12a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/><path d="M14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg>Slå på ljudet – presenten har musik.</p>
     <button class="btn primary fade" id="introBtn" type="button">Öppna presenten</button>
   </div>
 </div>
