@@ -7,6 +7,21 @@
 <meta name="description" content="En ny ölstil varje dag i december.">
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#0d1620">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="sv_SE">
+<meta property="og:title" content="Tonys kalender">
+<meta property="og:description" content="24 luckor. En ny ölstil varje dag i december.">
+<meta property="og:url" content="https://tonyskalender.se/">
+<meta property="og:image" content="https://tonyskalender.se/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Kalendern">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='7' y='9' width='16' height='20' rx='2' fill='%23c98a1e'/%3E%3Crect x='7' y='5' width='16' height='6' rx='3' fill='%23fff6e0'/%3E%3Cpath d='M23 13h3a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-3' fill='none' stroke='%23c98a1e' stroke-width='2.5'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -354,7 +369,7 @@ footer { font-size: 13px; color: var(--muted); }
 
 <script>
 const ORDER = [7,19,2,13,22,10,4,16,24,1,11,20,15,6,9,21,3,18,12,23,5,14,17,8];
-const KEYS = { opened: "tonys-kalender-opened", intro: "tonys-kalender-intro", musicOff: "tonys-kalender-music-off", taster: "tonys-kalender-taster" };
+const KEYS = { opened: "tonys-kalender-opened", intro: "tonys-kalender-intro", musicOff: "tonys-kalender-music-off", played: "tonys-kalender-played", taster: "tonys-kalender-taster" };
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const ls = {
@@ -454,6 +469,15 @@ function playSong(fromStart) {
   song.play().catch(() => {}).finally(updateMusic);
 }
 ["play", "pause", "ended"].forEach(ev => song.addEventListener(ev, updateMusic));
+song.addEventListener("playing", () => { if (cal) ls.set(KEYS.played, cal.today); });
+if ("mediaSession" in navigator) {
+  navigator.mediaSession.metadata = new MediaMetadata({
+    title: "En lucka om dagen", artist: "Tonys kalender",
+    artwork: [192, 512].map(n => ({ src: `/icon-${n}.png`, sizes: `${n}x${n}`, type: "image/png" })),
+  });
+  navigator.mediaSession.setActionHandler("play", () => playSong(false));
+  navigator.mediaSession.setActionHandler("pause", () => song.pause());
+}
 musicBtn.addEventListener("click", () => {
   if (song.paused) { ls.set(KEYS.musicOff, false); playSong(false); }
   else { song.pause(); ls.set(KEYS.musicOff, true); }
@@ -471,7 +495,8 @@ if (showIntro) {
   intro.hidden = false;
   musicBtn.hidden = true;
   document.getElementById("introBtn").focus();
-} else if (!ls.get(KEYS.musicOff, false)) {
+} else if (!ls.get(KEYS.musicOff, false) && ls.get(KEYS.played, "") !== cal.today) {
+  // Autostart once a day; after that the button is enough.
   const startOnce = e => {
     if (e.target.closest && e.target.closest("#music")) return;
     removeEventListener("pointerdown", startOnce, true); removeEventListener("keydown", startOnce, true);
