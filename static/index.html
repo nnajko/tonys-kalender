@@ -306,7 +306,7 @@ footer { font-size: 13px; color: var(--muted); }
   <span id="musicLabel">Spela låten</span>
   <span class="eq" aria-hidden="true"><span></span><span></span><span></span></span>
 </button>
-<audio id="song" src="/en-lucka-om-dagen.mp3" preload="auto"></audio>
+<audio id="song" preload="none"></audio>
 
 <dialog id="dlg" aria-labelledby="dlgName">
   <div class="sheet">
@@ -441,7 +441,15 @@ function updateMusic() {
   musicBtn.setAttribute("aria-label", label === "Pausa" ? "Pausa låten" : label);
   musicBtn.classList.toggle("playing", !song.paused);
 }
+// The mp3 sits behind the PIN: loading it before the PIN cookie exists leaves the element stuck on a 401.
+function armSong() {
+  if (song.getAttribute("src") && !song.error) return;
+  song.src = "/en-lucka-om-dagen.mp3";
+  song.preload = "auto";
+  song.load();
+}
 function playSong(fromStart) {
+  armSong();
   if (fromStart || song.ended) song.currentTime = 0;
   song.play().catch(() => {}).finally(updateMusic);
 }
@@ -858,6 +866,7 @@ async function load() {
     renderStatus();
     renderGrid();
     renderTop();
+    armSong();
     startExperience();
   } catch {
     document.getElementById("status").innerHTML = `<span class="error">Kunde inte hämta kalendern. Ladda om sidan om en stund.</span>`;
