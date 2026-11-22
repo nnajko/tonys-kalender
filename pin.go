@@ -119,10 +119,10 @@ func (g *pinGate) require(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// protectMedia gates the song; the page itself holds no calendar content.
+// protectMedia gates the song and its lyrics (they name the family); the page itself holds no calendar content.
 func (g *pinGate) protectMedia(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, ".mp3") && g.pin != "" {
+		if (strings.HasSuffix(r.URL.Path, ".mp3") || r.URL.Path == "/lattext.txt") && g.pin != "" {
 			if !g.ok(r) {
 				http.Error(w, "pin krävs", http.StatusUnauthorized)
 				return
