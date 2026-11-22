@@ -189,6 +189,13 @@ footer { font-size: 13px; color: var(--muted); }
 .toplist .unrated .sc { font-family: var(--mono); font-size: 13px; color: var(--muted); }
 @media (max-width: 460px) { .toplist li { grid-template-columns: 2.5ch 10px minmax(0, 1fr) auto; gap: 10px; padding: 10px 12px; } }
 
+.finale { position: fixed; inset: 0; z-index: 110; display: grid; place-items: center; text-align: center; padding: 24px; pointer-events: none; background: radial-gradient(ellipse at center, rgba(13, 22, 32, .82), rgba(13, 22, 32, .35) 70%); animation: finale 3.6s ease forwards; }
+.finale p { margin: 0; }
+.finale .eyebrow { font-family: var(--mono); font-size: 14px; letter-spacing: .2em; text-transform: uppercase; color: var(--brass); }
+.finale h2 { font-family: var(--display); font-weight: 400; font-size: clamp(44px, 11vw, 120px); line-height: 1; margin: 10px 0 14px; text-shadow: 0 4px 40px rgba(227, 176, 79, .45); animation: finale-pop .9s cubic-bezier(.2, 1.5, .4, 1) both; }
+.finale .sub { font-size: clamp(16px, 2.4vw, 22px); color: var(--ink); max-width: 30ch; margin: 0 auto; }
+@keyframes finale { 0% { opacity: 0; } 8%, 82% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes finale-pop { from { transform: scale(.5); opacity: 0; } }
 .player { position: fixed; z-index: 90; right: max(16px, env(safe-area-inset-right, 0px)); bottom: max(16px, env(safe-area-inset-bottom, 0px)); display: flex; gap: 8px; }
 .player[hidden] { display: none; }
 .music {
@@ -205,6 +212,9 @@ footer { font-size: 13px; color: var(--muted); }
 .lyrics h3 { margin: 0 0 4px; font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: .1em; text-transform: uppercase; color: var(--brass); }
 .lyrics p { margin: 0; font-size: 17px; line-height: 1.55; }
 @media (max-width: 460px) { .lyrics p { font-size: 15.5px; } }
+.lyrics .ln { display: block; transition: color .25s ease; }
+.lyrics.sync .ln { color: var(--muted); }
+.lyrics.sync .ln.now { color: var(--brass); }
 .lyrics .chorus p { font-style: italic; color: var(--door-ink); }
 .lyrics .actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; position: sticky; bottom: 0; padding: 12px 0 0; background: var(--surface); }
 .music:focus-visible { outline: 3px solid var(--brass); outline-offset: 2px; }
@@ -417,7 +427,7 @@ document.querySelector(".lights").innerHTML = Array.from({ length: 18 }, (_, k) 
 /* ---------- snow + sparks ---------- */
 const canvas = document.getElementById("snow");
 const ctx = canvas.getContext("2d");
-let W = 0, H = 0, flakes = [], sparks = [];
+let W = 0, H = 0, flakes = [], sparks = [], rockets = [];
 function resize() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   W = innerWidth; H = innerHeight;
@@ -438,6 +448,15 @@ function burst(x, y, count = 140, power = 1) {
     sparks.push({ x, y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp - 4, life: 1, c: colors[i % colors.length], r: Math.random() * 2.5 + 1.5 });
   }
 }
+function launchRocket() {
+  const top = H * (.12 + Math.random() * .3);
+  rockets.push({ x: W * (.12 + Math.random() * .76), y: H + 10, vx: (Math.random() - .5) * 1.2, vy: -Math.sqrt(2 * .16 * (H + 10 - top)) });
+}
+function fireworks(ms) {
+  const end = performance.now() + ms;
+  const go = () => { if (performance.now() > end) return; launchRocket(); if (Math.random() < .4) launchRocket(); setTimeout(go, 220 + Math.random() * 260); };
+  go();
+}
 let last = 0;
 function frame(t) {
   const dt = Math.min(2, (t - last) / 16.67 || 1); last = t;
@@ -456,6 +475,13 @@ function frame(t) {
     ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, 6.283); ctx.fill();
   }
   sparks = sparks.filter(s => s.life > 0);
+  for (const r of rockets) {
+    r.x += r.vx * dt; r.y += r.vy * dt; r.vy += .16 * dt;
+    ctx.globalAlpha = 1; ctx.strokeStyle = "#f3cf72"; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(r.x, r.y); ctx.lineTo(r.x - r.vx * 4, r.y - r.vy * 4); ctx.stroke();
+    if (r.vy >= -1) { burst(r.x, r.y, 110, 1.1); r.done = true; }
+  }
+  rockets = rockets.filter(r => !r.done);
   ctx.globalAlpha = 1;
   if (!document.hidden) requestAnimationFrame(frame);
 }
@@ -526,18 +552,44 @@ async function loadLyrics() {
     const res = await fetch("/lattext.txt");
     if (!res.ok) throw new Error(res.status);
     const blocks = (await res.text()).trim().split(/\n\s*\n/);
+    let i = 0;
     lyricsText.innerHTML = blocks.map(b => {
       const lines = b.split("\n").map(l => l.trim()).filter(Boolean);
       const m = lines[0] && lines[0].match(/^\[(.+)\]$/);
       const label = m ? lines.shift() && m[1] : "";
       const cls = /refräng/i.test(label) ? ' class="chorus"' : "";
-      return `<section${cls}>${label ? `<h3>${esc(label)}</h3>` : ""}<p>${lines.map(esc).join("<br>")}</p></section>`;
+      return `<section${cls}>${label ? `<h3>${esc(label)}</h3>` : ""}<p>${lines.map(l => `<span class="ln" data-i="${i++}">${esc(l)}</span>`).join("")}</p></section>`;
     }).join("");
+    lyricLines = [...lyricsText.querySelectorAll(".ln")];
     lyricsLoaded = true;
+    syncLyrics();
   } catch {
     lyricsText.innerHTML = '<p class="by">Kunde inte hämta texten just nu.</p>';
   }
 }
+// Karaoke: follow the song line by line when the timing clocked in admin matches the text.
+let lyricLines = [], lyricNow = -1, lyricRaf = 0;
+const lyricsSheet = lyricsDlg.querySelector(".lyrics");
+function syncLyrics() {
+  cancelAnimationFrame(lyricRaf);
+  const t = (cal && cal.lyricsTiming) || [];
+  const on = lyricsDlg.open && !song.paused && lyricLines.length > 0 && t.length === lyricLines.length;
+  lyricsSheet.classList.toggle("sync", on);
+  if (!on) { lyricNow = -1; lyricLines.forEach(l => l.classList.remove("now")); return; }
+  let i = -1;
+  while (i + 1 < t.length && t[i + 1] <= song.currentTime) i++;
+  if (i !== lyricNow) {
+    if (lyricLines[lyricNow]) lyricLines[lyricNow].classList.remove("now");
+    lyricNow = i;
+    if (lyricLines[i]) {
+      lyricLines[i].classList.add("now");
+      lyricLines[i].scrollIntoView({ block: "center", behavior: reducedMotion ? "auto" : "smooth" });
+    }
+  }
+  lyricRaf = requestAnimationFrame(syncLyrics);
+}
+["play", "pause", "ended", "seeked"].forEach(ev => song.addEventListener(ev, syncLyrics));
+lyricsDlg.addEventListener("close", syncLyrics);
 function updateLyricsPlay() { lyricsPlay.textContent = song.paused ? "Spela låten" : "Pausa"; }
 ["play", "pause", "ended"].forEach(ev => song.addEventListener(ev, updateLyricsPlay));
 lyricsPlay.addEventListener("click", () => {
@@ -547,6 +599,7 @@ document.getElementById("lyricsBtn").addEventListener("click", () => {
   loadLyrics();
   updateLyricsPlay();
   if (typeof lyricsDlg.showModal === "function") lyricsDlg.showModal(); else lyricsDlg.setAttribute("open", "");
+  syncLyrics();
 });
 document.getElementById("lyricsClose").addEventListener("click", () => lyricsDlg.close());
 lyricsDlg.addEventListener("click", e => { if (e.target === lyricsDlg) lyricsDlg.close(); });
@@ -671,6 +724,18 @@ function renderGrid() {
   });
 }
 
+// The last door gets a show of its own before the dialog opens: fireworks and a christmas greeting.
+function finale(done) {
+  const el = document.createElement("div");
+  el.className = "finale";
+  el.setAttribute("role", "status");
+  el.innerHTML = `<div><p class="eyebrow">Lucka 24 · Julafton</p><h2>God jul, Tony!</h2><p class="sub">Sista luckan är öppnad. I kväll provar ni alla 24 tillsammans.</p></div>`;
+  document.body.appendChild(el);
+  fireworks(3000);
+  setTimeout(done, 3300);
+  setTimeout(() => el.remove(), 3700);
+}
+
 let swinging = false;
 function swingOpen(btn, n, beer) {
   if (reducedMotion) return openDoor(n, beer);
@@ -685,6 +750,7 @@ function swingOpen(btn, n, beer) {
   btn.classList.add("opening");
   const r = btn.getBoundingClientRect();
   setTimeout(() => burst(r.left + r.width / 2, r.top + r.height / 2, 45, .55), 250);
+  if (n === 24) return setTimeout(() => finale(() => { swinging = false; openDoor(n, beer); }), 500);
   setTimeout(() => { swinging = false; openDoor(n, beer); }, 650);
 }
 
@@ -859,7 +925,7 @@ function openDoor(n, b) {
   glass.classList.remove("pour");
   void glass.offsetWidth;
   if (!reducedMotion) glass.classList.add("pour");
-  document.getElementById("dlgDay").textContent = `Lucka ${n} · ${n} december`;
+  document.getElementById("dlgDay").textContent = n === 24 ? "Lucka 24 · Julafton" : `Lucka ${n} · ${n} december`;
   document.getElementById("dlgName").textContent = b.name;
   const facts = document.getElementById("dlgFacts");
   facts.innerHTML = "";

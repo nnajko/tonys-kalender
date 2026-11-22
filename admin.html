@@ -40,6 +40,10 @@ h2 { font-family: var(--display); font-weight: 400; font-size: 24px; margin: 0; 
 .testdate h2 { font-size: 20px; }
 .testdate p { margin: 0; color: var(--muted); font-size: 14px; max-width: 72ch; }
 .testdate.active .warn { color: #f3a1a5; font-weight: 600; }
+.karaoke .now { margin: 0; padding: 14px 16px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); font-size: 20px; font-weight: 600; min-height: 1.6em; }
+.karaoke .now small { display: block; font-family: var(--mono); font-size: 12px; font-weight: 400; color: var(--muted); margin-bottom: 4px; }
+.karaoke .now .next { display: block; font-size: 15px; font-weight: 400; color: var(--muted); margin-top: 6px; }
+.karaoke .tap { font-size: 17px; padding: 12px 22px; }
 .testdate .ctl { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .testdate input[type="date"] { font: inherit; font-size: 14px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); }
 .testdate input[type="date"]:focus-visible { outline: 3px solid var(--brass); outline-offset: 2px; }
@@ -157,6 +161,23 @@ dialog::backdrop { background: rgba(4, 8, 12, .7); }
     </div>
   </section>
 
+  <section class="testdate karaoke" aria-labelledby="karaokeTitle">
+    <h2 id="karaokeTitle">Karaoke</h2>
+    <p>Klocka låttexten så att den följer musiken, både i kalenderns textruta och på tv:n på julafton. Tryck på <strong>Börja klocka</strong>, och tryck sedan på <strong>Ny rad</strong> (eller mellanslag) precis när varje rad börjar sjungas.</p>
+    <p class="now" id="kNow" hidden></p>
+    <div class="ctl">
+      <button class="btn primary" type="button" id="kStart">Börja klocka</button>
+      <button class="btn primary tap" type="button" id="kTap" hidden>Ny rad</button>
+      <button class="btn" type="button" id="kPreview">Förhandsvisa</button>
+      <button class="btn" type="button" id="kStop" hidden>Stoppa</button>
+      <button class="btn" type="button" id="kEarlier" title="Flytta alla rader 0,2 sekunder tidigare">−0,2 s</button>
+      <button class="btn" type="button" id="kLater" title="Flytta alla rader 0,2 sekunder senare">+0,2 s</button>
+      <button class="btn danger" type="button" id="kClear">Ta bort tiderna</button>
+      <span class="status" id="kStatus" aria-live="polite"></span>
+    </div>
+    <audio id="kSong" preload="none"></audio>
+  </section>
+
   <section aria-labelledby="doorsTitle">
     <div class="section-head"><h2 id="doorsTitle">Luckor</h2><p id="doorCount"></p></div>
     <ol class="list" id="doors"></ol>
@@ -245,6 +266,7 @@ function apply(s, keepDraft = false) {
   $("meta").innerHTML = `${s.fakeToday ? "Testdatum" : "Idag"} ${esc(s.today)} · ${open === 0 ? "inga luckor öppna" : `lucka 1–${open} öppna`} · <a href="/">Till kalendern</a>`;
   renderTestDate();
   renderPeople();
+  renderKaraoke();
   $("resetStatus").textContent = s.clientReset ? `Senast nollställt ${new Date(s.clientReset).toLocaleString("sv-SE", { dateStyle: "medium", timeStyle: "short" })}` : "";
   render();
 }
@@ -422,6 +444,102 @@ armable($("clientReset"), "Säker? Tryck igen", async () => {
   try { apply(await api("POST", "/api/admin/client-reset"), true); setStatus("Alla besökare nollställs nästa gång de laddar sidan.", "ok"); }
   catch (e) { setStatus(`Kunde inte nollställa: ${e.message}`, "err"); }
 });
+
+/* ---------- karaoke ---------- */
+const kSong = $("kSong"), kNow = $("kNow");
+let kLines = null, kTimes = [], kMode = "";
+function parseLyrics(txt) {
+  const out = []; let label = "";
+  for (const raw of txt.split("\n")) {
+    const l = raw.trim();
+    if (!l) continue;
+    const m = l.match(/^\[(.+)\]$/);
+    if (m) { label = m[1]; continue; }
+    out.push({ label, text: l });
+  }
+  return out;
+}
+async function ensureLyrics() {
+  if (kLines) return kLines;
+  const res = await fetch("/lattext.txt", { credentials: "same-origin" });
+  if (!res.ok) throw new Error(`kunde inte hämta texten (${res.status})`);
+  kLines = parseLyrics(await res.text());
+  return kLines;
+}
+const secs = v => v.toLocaleString("sv-SE", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+function renderKaraoke() {
+  const t = state.lyricsTiming || [];
+  const busy = kMode !== "";
+  $("kStart").hidden = busy; $("kPreview").hidden = busy || !t.length;
+  $("kTap").hidden = kMode !== "clock"; $("kStop").hidden = !busy;
+  for (const id of ["kEarlier", "kLater", "kClear"]) $(id).hidden = busy || !t.length;
+  kNow.hidden = !busy;
+  if (!busy) $("kStatus").textContent = t.length
+    ? `Klockad: ${t.length} rader${kLines && kLines.length !== t.length ? ` – men texten har ${kLines.length} rader nu, klocka om` : ""}.`
+    : "Inte klockad än.";
+}
+function showLine(i, verb) {
+  const l = kLines[i], n = kLines[i + 1];
+  kNow.innerHTML = l
+    ? `<small>${esc(verb)} · rad ${i + 1} av ${kLines.length}${l.label ? ` · ${esc(l.label)}` : ""}</small>${esc(l.text)}${n ? `<span class="next">${esc(n.text)}</span>` : ""}`
+    : `<small>Klart</small>Alla rader är klockade.`;
+}
+function startSong() {
+  if (!kSong.getAttribute("src") || kSong.error) kSong.src = "/en-lucka-om-dagen.mp3";
+  kSong.currentTime = 0;
+  return kSong.play();
+}
+function stopKaraoke() {
+  kMode = ""; kSong.pause(); cancelAnimationFrame(kRaf); renderKaraoke();
+}
+let kRaf = 0;
+async function saveTiming(t, msg) {
+  try { apply(await api("PUT", "/api/admin/lyrics-timing", t), true); setStatus(msg, "ok"); }
+  catch (e) { setStatus(`Kunde inte spara tiderna: ${e.message}`, "err"); }
+}
+$("kStart").addEventListener("click", async () => {
+  try { await ensureLyrics(); } catch (e) { setStatus(e.message, "err"); return; }
+  kTimes = []; kMode = "clock"; renderKaraoke();
+  kNow.innerHTML = "<small>Gör dig redo</small>Tryck på Ny rad när första raden börjar.";
+  if (kLines[0]) kNow.innerHTML += `<span class="next">${esc(kLines[0].text)}</span>`;
+  try { await startSong(); } catch (e) { setStatus(`Kunde inte spela låten: ${e.message}`, "err"); stopKaraoke(); return; }
+  $("kTap").focus();
+});
+async function tap() {
+  if (kMode !== "clock") return;
+  kTimes.push(Math.round(kSong.currentTime * 100) / 100);
+  showLine(kTimes.length - 1, "Sjungs nu");
+  if (kTimes.length === kLines.length) {
+    stopKaraoke();
+    await saveTiming(kTimes, "Karaoketiderna är sparade. Testa med Förhandsvisa.");
+  }
+}
+$("kTap").addEventListener("click", tap);
+addEventListener("keydown", e => {
+  if (kMode === "clock" && e.key === " ") { e.preventDefault(); if (!e.repeat) tap(); }
+});
+$("kStop").addEventListener("click", stopKaraoke);
+kSong.addEventListener("ended", () => { if (kMode) stopKaraoke(); });
+$("kPreview").addEventListener("click", async () => {
+  try { await ensureLyrics(); } catch (e) { setStatus(e.message, "err"); return; }
+  const t = state.lyricsTiming || [];
+  kMode = "preview"; renderKaraoke();
+  let cur = -2;
+  const tick = () => {
+    if (kMode !== "preview") return;
+    let i = -1;
+    while (i + 1 < t.length && t[i + 1] <= kSong.currentTime) i++;
+    if (i !== cur) { cur = i; if (i < 0) kNow.innerHTML = `<small>Förspel · ${secs(kSong.currentTime)} s</small>…`; else showLine(i, "Förhandsvisning"); }
+    kRaf = requestAnimationFrame(tick);
+  };
+  try { await startSong(); } catch (e) { setStatus(`Kunde inte spela låten: ${e.message}`, "err"); stopKaraoke(); return; }
+  tick();
+});
+const shift = d => saveTiming((state.lyricsTiming || []).map(v => Math.max(0, Math.round((v + d) * 100) / 100)), `Alla rader flyttade ${d < 0 ? "tidigare" : "senare"} ${secs(Math.abs(d))} s.`);
+$("kEarlier").addEventListener("click", () => shift(-0.2));
+$("kLater").addEventListener("click", () => shift(0.2));
+armable($("kClear"), "Säker?", () => saveTiming([], "Karaoketiderna är borttagna."));
+ensureLyrics().then(() => state && renderKaraoke()).catch(() => {});
 
 /* ---------- people ---------- */
 function renderPeople() {

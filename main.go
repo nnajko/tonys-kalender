@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"embed"
+	"encoding/json"
 	"io/fs"
 	"log"
 	"net/http"
@@ -38,6 +39,8 @@ type calendar struct {
 	Reset    string   `json:"reset,omitempty"`
 	Tasters  []Taster `json:"tasters"`
 	Doors    []door   `json:"doors"`
+	// LyricsTiming holds the start second of each lyric line, clocked in admin.
+	LyricsTiming []float64 `json:"lyricsTiming,omitempty"`
 }
 
 func calendarYear() int {
@@ -51,9 +54,23 @@ func calendarYear() int {
 var fakeToday atomic.Pointer[time.Time]
 
 const (
-	fakeTodayKey   = "fake_today"
-	clientResetKey = "client_reset"
+	fakeTodayKey    = "fake_today"
+	clientResetKey  = "client_reset"
+	lyricsTimingKey = "lyrics_timing"
 )
+
+func lyricsTiming(ctx context.Context) ([]float64, error) {
+	v, err := db.setting(ctx, lyricsTimingKey)
+	if err != nil || v == "" {
+		return nil, err
+	}
+	var t []float64
+	if err := json.Unmarshal([]byte(v), &t); err != nil {
+		log.Printf("ogiltiga karaoketider ignoreras: %v", err)
+		return nil, nil
+	}
+	return t, nil
+}
 
 func setFakeToday(s string) error {
 	if s == "" {
@@ -106,7 +123,12 @@ func handleCalendar(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	c := calendar{Reset: reset, Tasters: tasters, Year: year, Today: t.Format("2006-01-02"), Unlocked: n, TestMode: fakeToday.Load() != nil, Doors: make([]door, 0, doorCount)}
+	timing, err := lyricsTiming(r.Context())
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	c := calendar{LyricsTiming: timing, Reset: reset, Tasters: tasters, Year: year, Today: t.Format("2006-01-02"), Unlocked: n, TestMode: fakeToday.Load() != nil, Doors: make([]door, 0, doorCount)}
 	for i, row := range doors {
 		d := door{Day: i + 1}
 		if d.Day <= n && row != nil {
@@ -176,7 +198,9 @@ func main() {
 	mux.HandleFunc("GET /api/pin", pin.handleStatus)
 	mux.HandleFunc("POST /api/pin", pin.handleLogin)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
-	registerAdmin(mux, newAuth(os.Getenv("ADMIN_PASSWORD")))
+	admin := newAuth(os.Getenv("ADMIN_PASSWORD"))
+	pin.bypass = admin.loggedIn
+	registerAdmin(mux, admin)
 	mux.Handle("GET /", pin.protectMedia(http.FileServerFS(site)))
 
 	addr := ":" + cmp.Or(os.Getenv("PORT"), "8080")

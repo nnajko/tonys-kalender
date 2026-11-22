@@ -66,6 +66,8 @@ type pinGate struct {
 	pin   string
 	token string
 	lim   limiter
+	// bypass lets a logged-in admin through, e.g. to clock the karaoke without the PIN cookie.
+	bypass func(*http.Request) bool
 }
 
 func newPinGate(pin, dataDir string) (*pinGate, error) {
@@ -103,6 +105,9 @@ func loadSecret(path string) ([]byte, error) {
 
 func (g *pinGate) ok(r *http.Request) bool {
 	if g.pin == "" {
+		return true
+	}
+	if g.bypass != nil && g.bypass(r) {
 		return true
 	}
 	c, err := r.Cookie(pinCookie)

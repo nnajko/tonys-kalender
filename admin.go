@@ -40,15 +40,21 @@ func adminState(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
+	timing, err := lyricsTiming(r.Context())
+	if err != nil {
+		serverError(w, err)
+		return
+	}
 	writeJSON(w, map[string]any{
-		"clientReset": reset,
-		"tasters":     tasters,
-		"beers":       beers,
-		"unlocked":    unlockedDays(now(), calendarYear()),
-		"today":       now().Format("2006-01-02"),
-		"realToday":   time.Now().In(stockholm).Format("2006-01-02"),
-		"fakeToday":   fake,
-		"year":        calendarYear(),
+		"lyricsTiming": timing,
+		"clientReset":  reset,
+		"tasters":      tasters,
+		"beers":        beers,
+		"unlocked":     unlockedDays(now(), calendarYear()),
+		"today":        now().Format("2006-01-02"),
+		"realToday":    time.Now().In(stockholm).Format("2006-01-02"),
+		"fakeToday":    fake,
+		"year":         calendarYear(),
 	})
 }
 
@@ -246,6 +252,30 @@ func registerAdmin(mux *http.ServeMux, a *auth) {
 
 	mux.HandleFunc("POST /api/admin/client-reset", guard(func(w http.ResponseWriter, r *http.Request) {
 		if err := db.setSetting(r.Context(), clientResetKey, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+			serverError(w, err)
+			return
+		}
+		adminState(w, r)
+	}))
+
+	mux.HandleFunc("PUT /api/admin/lyrics-timing", guard(func(w http.ResponseWriter, r *http.Request) {
+		var t []float64
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&t); err != nil || len(t) > 200 {
+			http.Error(w, "ogiltiga tider", http.StatusBadRequest)
+			return
+		}
+		for i, v := range t {
+			if math.IsNaN(v) || v < 0 || v > 3600 || (i > 0 && v < t[i-1]) {
+				http.Error(w, "tiderna måste vara stigande sekunder", http.StatusBadRequest)
+				return
+			}
+		}
+		val := ""
+		if len(t) > 0 {
+			b, _ := json.Marshal(t)
+			val = string(b)
+		}
+		if err := db.setSetting(r.Context(), lyricsTimingKey, val); err != nil {
 			serverError(w, err)
 			return
 		}

@@ -90,13 +90,49 @@ body {
 .center h1 { font-family: var(--display); font-weight: 400; font-size: clamp(40px, 7vw, 130px); margin: 0; line-height: 1; }
 .center p { margin: 0; color: var(--muted); max-width: 50ch; }
 
+/* wrapped */
+.wrapped .slide { display: flex; flex-direction: column; align-items: center; gap: 2.2vh; max-width: 1400px; }
+.wrapped h1 { font-size: clamp(36px, 5.6vw, 110px); text-wrap: balance; }
+.center p.eyebrow, .center .huge, .center .big-sm { color: var(--brass); }
+.center .card p.eyebrow { color: var(--muted); }
+.huge { margin: 0; font-family: var(--display); font-size: clamp(56px, 11vw, 220px); line-height: 1; color: var(--brass); text-shadow: 0 .3vh 4vh rgba(227, 176, 79, .3); }
+.huge small { font-size: .35em; color: var(--ink); }
+.cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3vw; width: min(90vw, 1300px); }
+.card { position: relative; padding: 3vh 2.4vw 3vh 5vw; border-radius: 1.4vh; background: rgba(21, 33, 45, .85); border: 1px solid var(--line); text-align: left; }
+.card .sw { position: absolute; left: 1.6vw; top: 3vh; bottom: 3vh; width: 1.4vw; border-radius: .6vh; background: var(--c); box-shadow: 0 0 3vh color-mix(in srgb, var(--c) 50%, transparent); }
+.card h2 { font-family: var(--display); font-weight: 400; font-size: clamp(26px, 3.2vw, 64px); line-height: 1.05; margin: .6vh 0 1.2vh; text-wrap: balance; }
+.big-sm { margin: 0; font-family: var(--display); font-size: clamp(26px, 3.4vw, 66px); color: var(--brass); line-height: 1; }
+.chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .6em; justify-content: center; max-width: 70vw; }
+.chips li { padding: .3em .9em; border-radius: 999px; border: 1px solid var(--line); background: rgba(21, 33, 45, .85); font-weight: 600; }
+.chips b { font-family: var(--mono); color: var(--brass); margin-left: .3em; }
+.bars { list-style: none; margin: 0; padding: 0; width: min(80vw, 1100px); display: flex; flex-direction: column; gap: 1.2vh; }
+.bars li { display: grid; grid-template-columns: 8em minmax(0, 1fr) 3.4em; gap: 1em; align-items: center; text-align: left; }
+.bars .who { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bars .bar { height: 2.6vh; border-radius: 999px; background: rgba(255, 255, 255, .07); overflow: hidden; }
+.bars .bar i { display: block; height: 100%; width: var(--w); border-radius: inherit; background: linear-gradient(90deg, #c9902e, #f3cf72); animation: grow 1.2s cubic-bezier(.2, .8, .3, 1) both; }
+.bars .v { font-family: var(--mono); text-align: right; }
+@keyframes grow { from { width: 0; } }
+.versus { display: flex; align-items: center; gap: 4vw; }
+.versus > span { font-family: var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: .2em; }
+.versus p { margin: 0; }
+/* sing along */
+.karaoke { display: flex; flex-direction: column; align-items: center; gap: 2.4vh; max-width: 92vw; }
+.karaoke p { margin: 0; text-wrap: balance; }
+.karaoke .prev, .karaoke .nxt { color: var(--muted); font-size: clamp(18px, 2.4vw, 44px); min-height: 1.4em; }
+.karaoke .cur { font-family: var(--display); font-size: clamp(32px, 5vw, 100px); line-height: 1.1; color: var(--brass); text-shadow: 0 .3vh 4vh rgba(227, 176, 79, .35); min-height: 2.2em; display: grid; place-items: center; }
+.karaoke .cur.in { animation: line-in .45s cubic-bezier(.2, 1.2, .4, 1); }
+@keyframes line-in { from { opacity: 0; transform: translateY(2vh) scale(.96); } }
+.all-lyrics { columns: 3 18em; column-gap: 3vw; text-align: left; margin-top: 3vh; font-size: .8em; color: var(--muted); }
+.all-lyrics span { display: block; break-inside: avoid; }
+
 @media (max-aspect-ratio: 1/1) {
   .stage, .reveal { grid-template-columns: 1fr; align-content: center; }
   .glass-wrap { max-height: 26vh; }
   .ladder { max-height: 30vh; }
+  .cards { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .spot.drum .place, .spot.pop { animation: none; }
+  .spot.drum .place, .spot.pop, .bars .bar i, .karaoke .cur.in { animation: none; }
   .glass { transition: none; }
 }
 </style>
@@ -122,6 +158,8 @@ body {
   </div>
 </div>
 
+<audio id="song" preload="none"></audio>
+
 <script>
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const ls = {
@@ -135,9 +173,7 @@ const score = v => v.toLocaleString("sv-SE", { minimumFractionDigits: 1, maximum
 
 let cal = null;
 let beers = [];
-// step: 0..beers.length-1 = beer pages, beers.length = "ready to reveal", then reveal steps
 let step = ls.get("tonys-provning-step", 0);
-let revealed = ls.get("tonys-provning-revealed", 0);
 let soundOn = ls.get("tonys-provning-sound", true);
 let busy = false;
 
@@ -165,21 +201,39 @@ function ranking() {
   return beers.filter(d => d.avg != null).sort((a, b) => b.avg - a.avg || a.day - b.day);
 }
 
+/* ---------- steps ----------
+   beers → wrapped slides → "ready" → reveal from last place to #1 → sing along */
+function steps() {
+  const all = beers.map(d => ({ t: "beer", d }));
+  if (!beers.length) return all;
+  for (const w of wrapSlides()) all.push({ t: "wrap", w });
+  all.push({ t: "ready" });
+  const rank = ranking();
+  for (let i = rank.length - 1; i >= 0; i--) all.push({ t: "reveal", idx: i });
+  all.push({ t: "sing" });
+  return all;
+}
+
 /* ---------- views ---------- */
 function render() {
   const view = $("view");
-  const n = beers.length;
-  if (n === 0) {
+  if (!beers.length) {
     view.className = "center";
     view.innerHTML = `<div><h1>Inga öl än</h1><p>Luckorna har inte öppnats än. Kom tillbaka på julafton.</p></div>`;
     $("progress").textContent = "";
     $("tasters").innerHTML = "";
-    return;
+    return null;
   }
-  step = Math.max(0, Math.min(step, n + ranking().length));
-  if (step < n) return renderBeer(beers[step], step, n);
-  if (step === n) return renderReady();
-  renderReveal();
+  const all = steps();
+  step = Math.max(0, Math.min(step, all.length - 1));
+  const cur = all[step];
+  if (cur.t !== "sing") stopSing();
+  if (cur.t === "beer") renderBeer(cur.d, step, beers.length);
+  else if (cur.t === "wrap") renderWrap(cur.w, all);
+  else if (cur.t === "ready") renderReady();
+  else if (cur.t === "reveal") renderReveal(cur.idx);
+  else renderSing();
+  return cur;
 }
 
 function renderBeer(d, i, n) {
@@ -196,7 +250,7 @@ function renderBeer(d, i, n) {
     </div>`;
   $("progress").textContent = `Öl ${i + 1} av ${n}`;
   renderTasters(d);
-  $("nextBtn").textContent = i === n - 1 ? "Till topplistan →" : "→";
+  $("nextBtn").textContent = i === n - 1 ? "Till sammanfattningen →" : "→";
 }
 
 function renderTasters(d) {
@@ -214,6 +268,130 @@ function renderTasters(d) {
     `<span class="waiting">Betygsätt i luckan på mobilen</span>`;
 }
 
+/* ---------- wrapped ---------- */
+const sum = (xs, f) => xs.reduce((a, x) => a + f(x), 0);
+const mean = xs => xs.reduce((a, x) => a + x, 0) / xs.length;
+function luminance(hex) {
+  const n = parseInt(String(hex).slice(1), 16);
+  if (Number.isNaN(n)) return null;
+  return .2126 * (n >> 16 & 255) + .7152 * (n >> 8 & 255) + .0722 * (n & 255);
+}
+
+function wrapSlides() {
+  const out = [{ k: "intro" }];
+  const bs = beers.map(d => d.beer);
+
+  const cl = sum(bs, b => b.cl || 0);
+  // Swedish standard drink = 12 g alcohol; ethanol weighs 0.789 g/ml.
+  const std = sum(bs, b => (b.cl || 0) * 10 * (b.abv || 0) / 100 * .789) / 12;
+  if (cl > 0) out.push({ k: "volume", liters: cl / 100, std, n: bs.length });
+
+  const byAbv = beers.filter(d => d.beer.abv > 0).sort((a, b) => b.beer.abv - a.beer.abv);
+  if (byAbv.length >= 2) out.push({ k: "abv", hi: byAbv[0], lo: byAbv[byAbv.length - 1] });
+
+  const countries = new Map();
+  for (const b of bs) if (b.country) countries.set(b.country, (countries.get(b.country) || 0) + 1);
+  if (countries.size) out.push({ k: "countries", list: [...countries].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "sv")) });
+
+  const byLum = beers.map(d => ({ d, l: luminance(d.beer.color) })).filter(x => x.l != null).sort((a, b) => b.l - a.l);
+  if (byLum.length >= 2) out.push({ k: "color", light: byLum[0].d, dark: byLum[byLum.length - 1].d });
+
+  const judges = cal.tasters.map(t => {
+    const s = beers.flatMap(d => (d.ratings || []).filter(r => r.tasterId === t.id).map(r => r.score));
+    return { name: t.name, n: s.length, avg: s.length ? mean(s) : 0 };
+  }).filter(j => j.n >= 3).sort((a, b) => b.avg - a.avg);
+  if (judges.length >= 2) out.push({ k: "judges", list: judges });
+
+  let split = null;
+  for (const d of beers) {
+    const rs = d.ratings || [];
+    if (rs.length < 2) continue;
+    const s = rs.map(r => r.score), spread = Math.max(...s) - Math.min(...s);
+    if (!split || spread > split.spread) split = { d, spread };
+  }
+  if (split && split.spread >= 1) out.push({ k: "split", ...split });
+
+  const tony = cal.tasters.find(t => t.name.trim().toLowerCase() === "tony");
+  if (tony) {
+    let best = null;
+    for (const d of beers) {
+      const rs = d.ratings || [];
+      const mine = rs.find(r => r.tasterId === tony.id), others = rs.filter(r => r.tasterId !== tony.id);
+      if (!mine || !others.length) continue;
+      const fam = mean(others.map(r => r.score)), diff = mine.score - fam;
+      if (!best || Math.abs(diff) > Math.abs(best.diff)) best = { d, tony: mine.score, fam, diff };
+    }
+    if (best && Math.abs(best.diff) >= .5) out.push({ k: "tony", ...best });
+  }
+  return out;
+}
+
+const num = (v, dec = 0, suffix = "") => `<span class="num" data-to="${v}" data-dec="${dec}" data-suffix="${esc(suffix)}">${v.toLocaleString("sv-SE", { minimumFractionDigits: dec, maximumFractionDigits: dec })}${esc(suffix)}</span>`;
+const card = (label, d, big) => `<div class="card"><span class="sw" style="--c:${esc(d.beer.color)}"></span><p class="eyebrow">${esc(label)}</p><h2>${esc(d.beer.name)}</h2><p class="big-sm">${big}</p></div>`;
+
+function renderWrap(w, all) {
+  const view = $("view");
+  const slides = all.filter(s => s.t === "wrap"), k = slides.findIndex(s => s.w === w);
+  let html = "";
+  switch (w.k) {
+    case "intro":
+      html = `<p class="eyebrow">Julafton ${cal.year}</p><h1>Tonys öl-Wrapped</h1><p>${beers.length} luckor och en hel december. Så här blev det, innan vi avslöjar topplistan.</p>`;
+      break;
+    case "volume":
+      html = `<p class="eyebrow">I kalendern fanns</p><p class="huge">${num(w.liters, 1)} <small>liter</small></p><p>${w.n} öl, eller ungefär ${num(Math.round(w.std))} standardglas. Tur att ni var flera som delade.</p>`;
+      break;
+    case "abv":
+      html = `<p class="eyebrow">Starkast och lättast</p><div class="cards">${card("Starkast", w.hi, num(w.hi.beer.abv, 1, " %"))}${card("Lättast", w.lo, num(w.lo.beer.abv, 1, " %"))}</div>`;
+      break;
+    case "countries":
+      html = `<p class="eyebrow">Jorden runt</p><p class="huge">${num(w.list.length)} <small>${w.list.length === 1 ? "land" : "länder"}</small></p>
+        <ul class="chips">${w.list.map(([c, n]) => `<li>${esc(c)} <b>${n}</b></li>`).join("")}</ul>
+        <p>Flest öl kom från ${esc(w.list[0][0])}.</p>`;
+      break;
+    case "color":
+      html = `<p class="eyebrow">Ljusast och mörkast</p><div class="cards">${card("Ljusast", w.light, esc(w.light.beer.style || ""))}${card("Mörkast", w.dark, esc(w.dark.beer.style || ""))}</div>`;
+      break;
+    case "judges": {
+      const top = w.list[0], low = w.list[w.list.length - 1];
+      html = `<p class="eyebrow">Snällast och strängast</p><h1>${esc(top.name)} var generösast</h1>
+        <ul class="bars">${w.list.map(j => `<li><span class="who">${esc(j.name)}</span><span class="bar"><i style="--w:${(j.avg / 5 * 100).toFixed(1)}%"></i></span><span class="v">${num(j.avg, 2)}</span></li>`).join("")}</ul>
+        <p>${esc(low.name)} var tuffast med betygen, ${score(low.avg)} i snitt.</p>`;
+      break;
+    }
+    case "split":
+      html = `<p class="eyebrow">Mest oense</p><h1>${esc(w.d.beer.name)}</h1>
+        <ul class="chips">${(w.d.ratings || []).slice().sort((a, b) => b.score - a.score).map(r => `<li>${esc(r.taster)} <b>${score(r.score)}</b></li>`).join("")}</ul>
+        <p>${score(w.spread)} poäng mellan högsta och lägsta betyget.</p>`;
+      break;
+    case "tony":
+      html = `<p class="eyebrow">Tony mot familjen</p><h1>${esc(w.d.beer.name)}</h1>
+        <div class="versus"><div><p class="huge">${num(w.tony, 1)}</p><p>Tony</p></div><span>mot</span><div><p class="huge">${num(w.fam, 1)}</p><p>Resten av familjen</p></div></div>
+        <p>${w.diff > 0 ? "Den här gillade Tony mycket mer än ni andra." : "Här höll Tony inte alls med er andra."}</p>`;
+      break;
+  }
+  view.className = "center wrapped";
+  view.innerHTML = `<div class="slide">${html}</div>`;
+  countUp(view);
+  $("progress").textContent = `Sammanfattning ${k + 1} av ${slides.length}`;
+  $("tasters").innerHTML = "";
+  $("nextBtn").textContent = k === slides.length - 1 ? "Till topplistan →" : "→";
+}
+
+function countUp(root) {
+  if (reducedMotion) return;
+  const els = [...root.querySelectorAll(".num")];
+  const t0 = performance.now(), dur = 1200;
+  const tick = t => {
+    const p = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - p, 3);
+    for (const el of els) {
+      const to = Number(el.dataset.to), dec = Number(el.dataset.dec);
+      el.textContent = (to * e).toLocaleString("sv-SE", { minimumFractionDigits: dec, maximumFractionDigits: dec }) + el.dataset.suffix;
+    }
+    if (p < 1 && els[0] && els[0].isConnected) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
 function renderReady() {
   const view = $("view"), rank = ranking();
   view.className = "center";
@@ -225,10 +403,8 @@ function renderReady() {
   $("nextBtn").textContent = rank.length ? "Avslöja →" : "→";
 }
 
-function renderReveal() {
+function renderReveal(idx) {
   const rank = ranking(), total = rank.length;
-  revealed = step - beers.length; // 1..total
-  const idx = total - revealed;  // index in rank of the one being shown
   const d = rank[idx], place = idx + 1;
   const view = $("view");
   view.className = "reveal";
@@ -245,22 +421,84 @@ function renderReveal() {
     }).reverse().join("")}</ol>`;
   $("progress").textContent = `Plats ${place} av ${total}`;
   $("tasters").innerHTML = "";
-  $("nextBtn").textContent = place === 1 ? "→" : "Nästa →";
-  return place;
+  $("nextBtn").textContent = place === 1 ? "Sjung med →" : "Nästa →";
 }
+
+/* ---------- sing along ---------- */
+const song = $("song");
+let lyrics = [], singRaf = 0, singNow = -2;
+function parseLyrics(txt) {
+  const out = []; let label = "";
+  for (const raw of txt.split("\n")) {
+    const l = raw.trim();
+    if (!l) continue;
+    const m = l.match(/^\[(.+)\]$/);
+    if (m) { label = m[1]; continue; }
+    out.push({ label, text: l });
+  }
+  return out;
+}
+async function loadLyrics() {
+  try { const res = await fetch("/lattext.txt"); if (res.ok) lyrics = parseLyrics(await res.text()); } catch {}
+}
+const synced = () => lyrics.length > 0 && (cal.lyricsTiming || []).length === lyrics.length;
+
+function renderSing() {
+  const view = $("view");
+  view.className = "center sing";
+  view.innerHTML = synced()
+    ? `<div class="karaoke"><p class="eyebrow" id="kLabel">Sjung med!</p><p class="prev" id="kPrev"></p><p class="cur" id="kCur">En lucka om dagen</p><p class="nxt" id="kNext">${esc(lyrics[0].text)}</p></div>`
+    : `<div><p class="eyebrow">Sjung med!</p><h1>En lucka om dagen</h1><div class="all-lyrics">${lyrics.map(l => `<span>${esc(l.text)}</span>`).join("")}</div></div>`;
+  $("progress").textContent = "God jul!";
+  $("tasters").innerHTML = `<button class="btn" id="songBtn" type="button">${song.paused ? "Spela låten" : "Pausa"}</button>`;
+  $("songBtn").addEventListener("click", () => (song.paused ? playSing() : song.pause()));
+  $("nextBtn").textContent = "→";
+  singNow = -2;
+  if (song.paused) playSing(true);
+  else singTick();
+}
+function playSing(fromStart) {
+  if (!song.getAttribute("src") || song.error) song.src = "/en-lucka-om-dagen.mp3";
+  if (fromStart || song.ended) song.currentTime = 0;
+  song.play().catch(() => {});
+}
+function singTick() {
+  cancelAnimationFrame(singRaf);
+  const cur = $("kCur");
+  if (!cur || song.paused) return;
+  const t = cal.lyricsTiming;
+  let i = -1;
+  while (i + 1 < t.length && t[i + 1] <= song.currentTime) i++;
+  if (i !== singNow) {
+    singNow = i;
+    const l = lyrics[i];
+    $("kLabel").textContent = l && l.label ? l.label : "Sjung med!";
+    $("kPrev").textContent = lyrics[i - 1] ? lyrics[i - 1].text : "";
+    cur.textContent = l ? l.text : "En lucka om dagen";
+    $("kNext").textContent = lyrics[i + 1] ? lyrics[i + 1].text : "";
+    if (!reducedMotion) { cur.classList.remove("in"); void cur.offsetWidth; cur.classList.add("in"); }
+  }
+  singRaf = requestAnimationFrame(singTick);
+}
+function stopSing() { cancelAnimationFrame(singRaf); if (!song.paused) song.pause(); }
+["play", "pause", "ended"].forEach(ev => song.addEventListener(ev, () => {
+  const b = $("songBtn"); if (b) b.textContent = song.paused ? (song.ended ? "Spela igen" : "Spela låten") : "Pausa";
+  if (ev === "play") { singNow = -2; singTick(); }
+}));
 
 /* ---------- navigation ---------- */
 function save() { ls.set("tonys-provning-step", step); }
 
 async function next() {
   if (busy || !beers.length) return;
-  const max = beers.length + ranking().length;
-  if (step >= max) return;
+  if (step >= steps().length - 1) return;
   step++; save();
-  if (step <= beers.length) return render();
-  const place = renderReveal();
-  if (place <= 3 && !reducedMotion) await drumroll(place);
-  else if (place <= 3) burst(place);
+  const cur = render();
+  if (cur && cur.t === "reveal") {
+    const place = cur.idx + 1;
+    if (place <= 3 && !reducedMotion) await drumroll(place);
+    else if (place <= 3) burst(place);
+  }
 }
 function prev() {
   if (busy || step === 0) return;
@@ -372,14 +610,16 @@ async function drumroll(place) {
 async function refresh() {
   try {
     await fetchCal();
-    if (step < beers.length) renderTasters(beers[step]);
-    else if (step === beers.length) renderReady();
+    const cur = steps()[step];
+    if (cur && cur.t === "beer") renderTasters(cur.d);
+    else if (cur && cur.t === "ready") renderReady();
   } catch {}
 }
 
 (async () => {
   try {
     await fetchCal();
+    await loadLyrics();
     render();
     setInterval(refresh, 4000);
   } catch (e) {
