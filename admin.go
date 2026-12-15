@@ -337,6 +337,16 @@ func registerAdmin(mux *http.ServeMux, a *auth) {
 		adminState(w, r)
 	}))
 
+	mux.HandleFunc("POST /api/admin/profile/test", guard(func(w http.ResponseWriter, r *http.Request) {
+		p, err := testProfile(r.Context())
+		if err != nil {
+			log.Printf("ölprofil (test): %v", err)
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		writeJSON(w, p)
+	}))
+
 	mux.HandleFunc("DELETE /api/admin/profile", guard(func(w http.ResponseWriter, r *http.Request) {
 		if err := db.setSetting(r.Context(), profileKey, ""); err != nil {
 			serverError(w, err)

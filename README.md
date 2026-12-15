@@ -71,6 +71,8 @@ Från julafton, när lucka 24 är öppnad, visas Tonys topplista under kalendern
 
 När alla 24 luckor har minst ett betyg kan admin trycka på *Skapa ölprofil*. Gemini (Interactions API, `store: false`) läser öl, betyg, kommentarer och namn och skriver Tonys smakprofil med vad han gillar och inte gillar, korta profiler för resten av familjen, tre öl till nästa års kalender och en slutdom. Profilen sparas i databasen, så tv:n inte behöver nätet på julafton, och kan skapas om eller tas bort. Den visas på tv:n efter topplistan och i kalendern under topplistan, aldrig före julafton.
 
+*Testa med slumpade betyg* skickar påhittade betyg och kommentarer till Gemini och visar resultatet i admin. Det fungerar innan alla luckor har betyg, rör inte databasen och syns inte för någon annan; bra för att se att nyckeln fungerar.
+
 ## Betyg
 
 Betyg (0.0–5.0) och kommentarer sparas i SQLite i volymen `app_data` och går bara att sätta på öppnade luckor. Läs dem med:

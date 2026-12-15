@@ -85,6 +85,8 @@ a.btn { text-decoration: none; display: inline-block; }
 .profile-preview h3 { margin: 0; font-family: var(--display); font-weight: 400; font-size: 18px; }
 .profile-preview p, .profile-preview ul { margin: 0; }
 .profile-preview ul { padding-left: 18px; }
+.profile-preview.test { border-style: dashed; border-color: var(--brass); }
+.profile-preview .test-note { color: var(--brass); font-weight: 600; }
 .profile-preview .k { font-family: var(--mono); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--brass); }
 .controls { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: end; }
 .empty-note { color: var(--muted); font-size: 14px; padding: 12px; border: 1px dashed var(--line); border-radius: 8px; margin: 0; }
@@ -220,6 +222,7 @@ dialog::backdrop { background: rgba(4, 8, 12, .7); }
     <p class="warn" id="profileInfo"></p>
     <div class="ctl">
       <button class="btn primary" id="profileGen" type="button">Skapa ölprofil</button>
+      <button class="btn" id="profileTest" type="button">Testa med slumpade betyg</button>
       <button class="btn danger" id="profileDel" type="button" hidden>Ta bort profilen</button>
       <span class="status" id="profileStatus" aria-live="polite"></span>
     </div>
@@ -630,7 +633,7 @@ function renameForm(li, t) {
 }
 
 /* ---------- beer profile ---------- */
-let profileBusy = false;
+let profileBusy = false, testProfileShown = null;
 function renderProfile() {
   const p = state.profile, missing = state.profileUnrated || [];
   let info = "";
@@ -640,15 +643,21 @@ function renderProfile() {
   $("profileInfo").hidden = !info;
   $("profileGen").textContent = p ? "Skapa om" : "Skapa ölprofil";
   $("profileGen").disabled = profileBusy || !state.geminiReady || missing.length > 0;
+  $("profileTest").disabled = profileBusy || !state.geminiReady;
   $("profileDel").hidden = !p;
   if (!profileBusy) $("profileStatus").textContent = p
     ? `Skapad ${new Date(p.generated).toLocaleString("sv-SE", { dateStyle: "medium", timeStyle: "short" })} med ${p.model}.`
     : state.geminiReady ? `Använder ${state.geminiModel}.` : "";
+  showPreview(testProfileShown || p, !!testProfileShown);
+}
+function showPreview(p, test) {
   const box = $("profilePreview");
   box.hidden = !p;
+  box.classList.toggle("test", test);
   if (!p) return;
   const list = xs => (xs || []).length ? `<ul>${xs.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
   box.innerHTML = `
+    ${test ? '<p class="test-note">Test med slumpade betyg. Inget är sparat och ingen annan ser det här.</p>' : ""}
     <h3>${esc(p.title)}</h3>
     <div><p class="k">${esc(p.tony.name || "Tony")} · ${esc(p.tony.personality)}</p><p>${esc(p.tony.summary)}</p></div>
     <div><p class="k">Gillar</p>${list(p.tony.likes)}</div>
@@ -657,7 +666,23 @@ function renderProfile() {
     <div><p class="k">Till nästa år</p><ul>${(p.recommendations || []).map(r => `<li><b>${esc(r.name)}</b> (${esc(r.style)}): ${esc(r.why)}</li>`).join("")}</ul></div>
     <div><p class="k">Slutdomen</p><p>${esc(p.verdict)}</p></div>`;
 }
+$("profileTest").addEventListener("click", async () => {
+  profileBusy = true;
+  renderProfile();
+  $("profileStatus").textContent = "Gemini skriver en testprofil från slumpade betyg… det kan ta en halv minut.";
+  try {
+    testProfileShown = await api("POST", "/api/admin/profile/test");
+    profileBusy = false;
+    renderProfile();
+    $("profileStatus").textContent = `Testprofilen är klar (${testProfileShown.model}). Den är inte sparad.`;
+  } catch (e) {
+    profileBusy = false;
+    renderProfile();
+    $("profileStatus").textContent = `Testet misslyckades: ${e.message}`;
+  }
+});
 $("profileGen").addEventListener("click", async () => {
+  testProfileShown = null;
   profileBusy = true;
   $("profileGen").disabled = true;
   $("profileStatus").textContent = "Gemini skriver profilen… det kan ta en halv minut.";

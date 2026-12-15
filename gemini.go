@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
+	"math/rand/v2"
 	"net/http"
 	"os"
 	"strings"
@@ -192,11 +194,27 @@ func generateProfile(ctx context.Context) (*beerProfile, error) {
 	if missing := unratedDoors(doors); len(missing) > 0 {
 		return nil, fmt.Errorf("alla 24 luckor behöver minst ett betyg först (saknas: %s)", joinInts(missing))
 	}
+	p, err := gemini.profileFrom(ctx, doors)
+	if err != nil {
+		return nil, err
+	}
+	b, err := json.Marshal(p)
+	if err != nil {
+		return nil, err
+	}
+	if err := db.setSetting(ctx, profileKey, string(b)); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+// profileFrom asks Gemini to write a profile from the given doors.
+func (g geminiConfig) profileFrom(ctx context.Context, doors [doorCount]*beerRow) (*beerProfile, error) {
 	input, err := profileInput(doors)
 	if err != nil {
 		return nil, err
 	}
-	text, err := gemini.interact(ctx, profileSystem, input, profileSchema)
+	text, err := g.interact(ctx, profileSystem, input, profileSchema)
 	if err != nil {
 		return nil, err
 	}
@@ -208,15 +226,64 @@ func generateProfile(ctx context.Context) (*beerProfile, error) {
 		return nil, errors.New("Gemini svarade med en ofullständig profil, försök igen")
 	}
 	p.Generated = time.Now().UTC()
-	p.Model = gemini.model
-	b, err := json.Marshal(p)
+	p.Model = g.model
+	return &p, nil
+}
+
+var testComments = []string{
+	"", "", "", "Fruktig och frisk.", "För bitter för min smak.", "Smakar jul!", "Lite tunn.", "Vilken arom, mer sånt här.",
+	"Rökig som en brasa.", "Godaste hittills.", "Syrlig men god.", "Påminner om bröd.", "Nej tack.", "Perfekt till sill.",
+}
+
+// testProfile writes a profile from random ratings, to try the Gemini connection and the result before
+// the real ratings are in. Nothing is stored: the random ratings only exist in this request.
+func testProfile(ctx context.Context) (*beerProfile, error) {
+	if gemini.key == "" {
+		return nil, errors.New("GEMINI_API_KEY är inte satt")
+	}
+	if !profileMu.TryLock() {
+		return nil, errors.New("en profil skapas redan, vänta en stund")
+	}
+	defer profileMu.Unlock()
+
+	doors, err := db.doors(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := db.setSetting(ctx, profileKey, string(b)); err != nil {
+	tasters, err := db.tasters(ctx)
+	if err != nil {
 		return nil, err
 	}
-	return &p, nil
+	names := make([]string, 0, len(tasters)+2)
+	for _, t := range tasters {
+		names = append(names, t.Name)
+	}
+	// A family of at least three, so the family profiles have something to say.
+	for _, extra := range []string{"Testperson A", "Testperson B"} {
+		if len(names) < 3 {
+			names = append(names, extra)
+		}
+	}
+	found := false
+	for _, d := range doors {
+		if d == nil {
+			continue
+		}
+		found = true
+		d.Ratings = d.Ratings[:0]
+		sum := 0.0
+		for _, n := range names {
+			score := float64(rand.IntN(46)+5) / 10 // 0.5–5.0
+			d.Ratings = append(d.Ratings, Rating{Taster: n, Score: score, Comment: testComments[rand.IntN(len(testComments))]})
+			sum += score
+		}
+		avg := math.Round(sum/float64(len(names))*100) / 100
+		d.Avg = &avg
+	}
+	if !found {
+		return nil, errors.New("det finns inga öl i luckorna")
+	}
+	return gemini.profileFrom(ctx, doors)
 }
 
 func joinInts(xs []int) string {
