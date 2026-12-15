@@ -69,7 +69,7 @@ Från julafton, när lucka 24 är öppnad, visas Tonys topplista under kalendern
 
 ## Frågesport
 
-Efter varje öl på tv:n kommer en allmänbildningsfråga med fyra alternativ; ni svarar högt och nästa tryck visar rätt svar och en förklaring (knappen *Frågor* stänger av dem). Frågorna till kalenderns 24 öl finns i `quizseed.go` och läggs in en gång när databasen uppgraderas. Under *Frågesport* i admin går de att läsa, ändra, skriva och ta bort, och Gemini kan skriva frågor till öl som saknar en. Besökare får frågorna först på julafton.
+Efter varje öl på tv:n kommer en allmänbildningsfråga med fyra alternativ; ni svarar högt och nästa tryck visar rätt svar och en förklaring (knappen *Frågor* stänger av dem). Frågorna till kalenderns 24 öl finns i `quizseed.go` och läggs in en gång när databasen uppgraderas. Under *Frågesport* i admin går de att läsa, ändra, skriva och ta bort, och Gemini kan skriva frågor till öl som saknar en. Frågan till en lucka skickas med ölet när luckan har öppnats.
 
 ## Ölprofil
 

@@ -31,7 +31,7 @@ type door struct {
 	Beer    *Beer    `json:"beer,omitempty"`
 	Ratings []Rating `json:"ratings,omitempty"`
 	Avg     *float64 `json:"avg,omitempty"`
-	// Quiz is the tasting question, sent from julafton so the answers cannot be looked up earlier.
+	// Quiz is the tasting question, sent with the beer once its door is open.
 	Quiz *quizQ `json:"quiz,omitempty"`
 }
 
@@ -146,16 +146,16 @@ func handleCalendar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := calendar{LyricsTiming: timing, Reset: reset, Tasters: tasters, Year: year, Today: t.Format("2006-01-02"), Unlocked: n, TestMode: test, NextDay: secondsToMidnight(), Doors: make([]door, 0, doorCount)}
-	var quiz map[int64]quizQ
 	if n >= doorCount {
 		if c.Profile, err = db.profile(r.Context()); err != nil {
 			serverError(w, err)
 			return
 		}
-		if quiz, err = db.quiz(r.Context()); err != nil {
-			serverError(w, err)
-			return
-		}
+	}
+	quiz, err := db.quiz(r.Context())
+	if err != nil {
+		serverError(w, err)
+		return
 	}
 	for i, row := range doors {
 		d := door{Day: i + 1}
