@@ -118,6 +118,17 @@ body {
 .versus { display: flex; align-items: center; gap: 4vw; }
 .versus > span { font-family: var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: .2em; }
 .versus p { margin: 0; }
+/* quiz */
+.quizv .slide { gap: 3vh; }
+.quizv h1 { font-size: clamp(24px, 3vw, 60px); line-height: 1.12; max-width: 36ch; }
+.opts { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.6vh 2vw; width: min(90vw, 1400px); }
+.opts li { display: flex; align-items: center; gap: .8em; padding: 1.6vh 1.4vw; border-radius: 1.2vh; border: 2px solid var(--line); background: rgba(21, 33, 45, .85); font-size: 1.15em; font-weight: 600; text-align: left; transition: opacity .4s ease, border-color .4s ease, background .4s ease; }
+.opts .l { flex: none; display: grid; place-items: center; width: 1.8em; height: 1.8em; border-radius: 50%; background: var(--brass-soft); color: var(--brass); font-family: var(--display); font-weight: 400; }
+.opts.shown li { opacity: .35; }
+.opts.shown li.right { opacity: 1; border-color: var(--green); background: color-mix(in srgb, var(--green) 28%, var(--surface)); }
+.opts.shown li.right .l { background: var(--green); color: #fff; }
+.quizv .expl { max-width: 60ch; color: var(--ink); text-wrap: pretty; }
+@media (max-aspect-ratio: 1/1) { .opts { grid-template-columns: 1fr; } }
 /* beer profile */
 .profile .lead { font-size: 1.15em; color: var(--ink); max-width: 46ch; text-wrap: pretty; }
 .pcards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22vw), 1fr)); gap: 2vw; width: min(92vw, 1500px); }
@@ -158,6 +169,7 @@ body {
     <p class="eyebrow">Tonys kalender · Provsmakning</p>
     <span class="progress" id="progress"></span>
     <div class="tools">
+      <button class="btn" id="quizBtn" type="button">Frågor: på</button>
       <button class="btn" id="qrBtn" type="button">QR: på</button>
       <button class="btn" id="soundBtn" type="button">Ljud: på</button>
       <button class="btn" id="fsBtn" type="button">Helskärm</button>
@@ -191,6 +203,7 @@ let beers = [];
 let step = ls.get("tonys-provning-step", 0);
 let soundOn = ls.get("tonys-provning-sound", true);
 let qrOn = ls.get("tonys-provning-qr", true);
+let quizOn = ls.get("tonys-provning-quiz", true);
 // The ranking is frozen when the reveal starts, so ratings coming in from phones cannot reshuffle the countdown.
 let frozen = ls.get("tonys-provning-rank", null);
 let busy = false;
@@ -211,7 +224,7 @@ async function fetchCal() {
   if (res.status === 401) throw new Error("pin");
   if (!res.ok) throw new Error(res.status);
   cal = await res.json();
-  if (applyClientReset(cal.reset)) { step = 0; soundOn = true; qrOn = true; frozen = null; showSound(); showQr(); }
+  if (applyClientReset(cal.reset)) { step = 0; soundOn = true; qrOn = true; quizOn = true; frozen = null; showSound(); showQr(); showQuiz(); }
   beers = cal.doors.filter(d => d.beer);
 }
 
@@ -233,7 +246,12 @@ function setFrozen(v) { frozen = v; ls.set("tonys-provning-rank", v); }
 /* ---------- steps ----------
    beers → wrapped slides → "ready" → reveal from last place to #1 → sing along */
 function steps() {
-  const all = beers.map(d => ({ t: "beer", d }));
+  // Each beer can be followed by its quiz question, then the answer.
+  const all = [];
+  beers.forEach((d, i) => {
+    all.push({ t: "beer", d });
+    if (quizOn && d.quiz) all.push({ t: "quiz", d, i }, { t: "quiz", d, i, show: true });
+  });
   if (!beers.length) return all;
   for (const w of wrapSlides()) all.push({ t: "wrap", w });
   all.push({ t: "ready" });
@@ -259,7 +277,8 @@ function render() {
   const cur = all[step];
   if (frozen && (cur.t === "beer" || cur.t === "wrap" || cur.t === "ready")) { setFrozen(null); return render(); }
   if (cur.t !== "sing") stopSing();
-  if (cur.t === "beer") renderBeer(cur.d, step, beers.length);
+  if (cur.t === "beer") renderBeer(cur.d, beers.indexOf(cur.d), beers.length);
+  else if (cur.t === "quiz") renderQuiz(cur, beers.length);
   else if (cur.t === "wrap") renderWrap(cur.w, all);
   else if (cur.t === "ready") renderReady();
   else if (cur.t === "reveal") renderReveal(cur.idx);
@@ -282,7 +301,22 @@ function renderBeer(d, i, n) {
     </div>`;
   $("progress").textContent = `Öl ${i + 1} av ${n}`;
   renderTasters(d);
-  $("nextBtn").textContent = i === n - 1 ? "Till sammanfattningen →" : "→";
+  $("nextBtn").textContent = quizOn && d.quiz ? "Fråga →" : i === n - 1 ? "Till sammanfattningen →" : "→";
+}
+
+function renderQuiz(s, n) {
+  const q = s.d.quiz, view = $("view");
+  view.className = "center wrapped quizv";
+  view.innerHTML = `<div class="slide">
+    <p class="eyebrow">Fråga · Lucka ${s.d.day} · ${esc(s.d.beer.name)}</p>
+    <h1>${esc(q.question)}</h1>
+    <ul class="opts${s.show ? " shown" : ""}">${q.options.map((o, k) => `<li class="${k === q.answer ? "right" : ""}"><span class="l">${"ABCD"[k]}</span><span>${esc(o)}</span></li>`).join("")}</ul>
+    ${s.show && q.explanation ? `<p class="expl">${esc(q.explanation)}</p>` : ""}
+  </div>`;
+  $("progress").textContent = `Fråga ${s.i + 1} av ${n}`;
+  renderTasters(s.d);
+  $("nextBtn").textContent = !s.show ? "Visa svaret →" : s.i === n - 1 ? "Till sammanfattningen →" : "Nästa öl →";
+  if (s.show) burst(3);
 }
 
 function renderTasters(d) {
@@ -591,6 +625,15 @@ function showSound() { $("soundBtn").textContent = `Ljud: ${soundOn ? "på" : "a
 $("soundBtn").addEventListener("click", () => { soundOn = !soundOn; ls.set("tonys-provning-sound", soundOn); showSound(); });
 showSound();
 function showQr() { $("qrBtn").textContent = `QR: ${qrOn ? "på" : "av"}`; }
+function showQuiz() { $("quizBtn").textContent = `Frågor: ${quizOn ? "på" : "av"}`; }
+// Turning the quiz off or on moves the steps, so stay on the same beer.
+$("quizBtn").addEventListener("click", () => {
+  const cur = steps()[step];
+  quizOn = !quizOn; ls.set("tonys-provning-quiz", quizOn); showQuiz();
+  if (cur && cur.d) { step = steps().findIndex(s => s.t === "beer" && s.d === cur.d); save(); }
+  render();
+});
+showQuiz();
 $("qrBtn").addEventListener("click", () => { qrOn = !qrOn; ls.set("tonys-provning-qr", qrOn); showQr(); render(); });
 showQr();
 
@@ -682,7 +725,7 @@ async function refresh() {
   try {
     await fetchCal();
     const cur = steps()[step];
-    if (cur && cur.t === "beer") renderTasters(cur.d);
+    if (cur && (cur.t === "beer" || cur.t === "quiz")) renderTasters(cur.d);
     else if (cur && cur.t === "ready") renderReady();
   } catch {}
 }

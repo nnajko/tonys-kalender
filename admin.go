@@ -56,12 +56,22 @@ func adminState(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
+	quiz, err := db.quiz(r.Context())
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	quizList := make([]quizQ, 0, len(quiz))
+	for _, q := range quiz {
+		quizList = append(quizList, q)
+	}
 	unrated := unratedDoors(doors)
 	if unrated == nil {
 		unrated = []int{}
 	}
 	t, _ := today(r)
 	writeJSON(w, map[string]any{
+		"quiz":           quizList,
 		"profile":        profile,
 		"profileUnrated": unrated,
 		"geminiReady":    gemini.key != "",
@@ -354,6 +364,8 @@ func registerAdmin(mux *http.ServeMux, a *auth) {
 		}
 		adminState(w, r)
 	}))
+
+	registerQuizAdmin(mux, guard)
 
 	mux.HandleFunc("GET /api/admin/export.csv", guard(handleExportCSV))
 	mux.HandleFunc("GET /api/admin/export.json", guard(handleExportJSON))

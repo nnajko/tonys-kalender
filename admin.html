@@ -85,6 +85,15 @@ a.btn { text-decoration: none; display: inline-block; }
 .profile-preview h3 { margin: 0; font-family: var(--display); font-weight: 400; font-size: 18px; }
 .profile-preview p, .profile-preview ul { margin: 0; }
 .profile-preview ul { padding-left: 18px; }
+.quiz-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.quiz-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-size: 14px; }
+.quiz-list .door { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.quiz-list .q { font-weight: 600; }
+.quiz-list .a { color: var(--ok); font-size: 13px; }
+.quiz-list .none { color: var(--muted); font-style: italic; }
+.opt-row { display: flex; align-items: center; gap: 8px; }
+.opt-row input[type="text"] { flex: 1; }
+.opt-row input[type="radio"] { width: auto; accent-color: var(--brass); }
 .profile-preview.test { border-style: dashed; border-color: var(--brass); }
 .profile-preview .test-note { color: var(--brass); font-weight: 600; }
 .profile-preview .k { font-family: var(--mono); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--brass); }
@@ -229,6 +238,16 @@ dialog::backdrop { background: rgba(4, 8, 12, .7); }
     <div class="profile-preview" id="profilePreview" hidden></div>
   </section>
 
+  <section class="testdate" aria-labelledby="quizTitle">
+    <h2 id="quizTitle">Frågesport</h2>
+    <p>En allmänbildningsfråga per öl som visas på tv:n efter ölet. Ni svarar högt och nästa tryck visar rätt svar. Frågorna syns för andra först på julafton. Läs gärna igenom dem och ändra det du vill.</p>
+    <div class="ctl">
+      <button class="btn" id="quizGen" type="button">Låt Gemini skriva frågor som saknas</button>
+      <span class="status" id="quizStatus" aria-live="polite"></span>
+    </div>
+    <ol class="quiz-list" id="quizList"></ol>
+  </section>
+
   <section class="testdate danger-zone" aria-labelledby="dangerTitle">
     <h2 id="dangerTitle">Radera alla betyg</h2>
     <p>Tar bort alla betyg och kommentarer från alla personer. Det går bara att få tillbaka från en backup. Skriv <strong>RADERA</strong> för att låsa upp knappen.</p>
@@ -265,6 +284,26 @@ dialog::backdrop { background: rgba(4, 8, 12, .7); }
       <button class="btn primary" type="submit" id="formSave">Spara</button>
       <button class="btn" type="button" id="formCancel">Avbryt</button>
       <span class="form-error" id="formError" role="alert"></span>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="quizDlg" aria-labelledby="quizFormTitle">
+  <form class="beer-form" id="quizForm" novalidate>
+    <h2 id="quizFormTitle">Fråga</h2>
+    <div class="field w6"><label for="q-question">Fråga</label><textarea id="q-question" maxlength="300" rows="3"></textarea></div>
+    <div class="field w6">
+      <label>Svarsalternativ <small>(markera det rätta)</small></label>
+      <div class="opt-row"><input type="radio" name="q-right" value="0" aria-label="Alternativ 1 är rätt"><input type="text" id="q-opt0" maxlength="120" aria-label="Alternativ 1"></div>
+      <div class="opt-row"><input type="radio" name="q-right" value="1" aria-label="Alternativ 2 är rätt"><input type="text" id="q-opt1" maxlength="120" aria-label="Alternativ 2"></div>
+      <div class="opt-row"><input type="radio" name="q-right" value="2" aria-label="Alternativ 3 är rätt"><input type="text" id="q-opt2" maxlength="120" aria-label="Alternativ 3"></div>
+      <div class="opt-row"><input type="radio" name="q-right" value="3" aria-label="Alternativ 4 är rätt"><input type="text" id="q-opt3" maxlength="120" aria-label="Alternativ 4"></div>
+    </div>
+    <div class="field w6"><label for="q-expl">Förklaring <small>(visas med svaret)</small></label><textarea id="q-expl" maxlength="400" rows="2"></textarea></div>
+    <div class="form-actions">
+      <button class="btn primary" type="submit" id="quizSave">Spara frågan</button>
+      <button class="btn" type="button" id="quizCancel">Avbryt</button>
+      <span class="form-error" id="quizError" role="alert"></span>
     </div>
   </form>
 </dialog>
@@ -310,6 +349,7 @@ function apply(s, keepDraft = false) {
   renderPeople();
   renderKaraoke();
   renderProfile();
+  renderQuiz();
   $("resetStatus").textContent = s.clientReset ? `Senast nollställt ${new Date(s.clientReset).toLocaleString("sv-SE", { dateStyle: "medium", timeStyle: "short" })}` : "";
   render();
 }
@@ -631,6 +671,72 @@ function renameForm(li, t) {
   cancel.addEventListener("click", renderPeople);
   input.addEventListener("keydown", e => { if (e.key === "Enter") submit(); else if (e.key === "Escape") renderPeople(); });
 }
+
+/* ---------- quiz ---------- */
+let quizBusy = false, quizEditing = 0;
+function renderQuiz() {
+  const byBeer = new Map((state.quiz || []).map(q => [q.beerId, q]));
+  const placed = state.beers.filter(b => b.door).sort((a, b) => a.door - b.door);
+  const missing = placed.filter(b => !byBeer.has(b.id)).length;
+  $("quizGen").hidden = missing === 0;
+  $("quizGen").disabled = quizBusy || !state.geminiReady;
+  $("quizGen").title = state.geminiReady ? "" : "GEMINI_API_KEY saknas";
+  if (!quizBusy) $("quizStatus").textContent = `${placed.length - missing} av ${placed.length} öl har en fråga.`;
+  const ul = $("quizList");
+  ul.innerHTML = "";
+  for (const b of placed) {
+    const q = byBeer.get(b.id);
+    const li = document.createElement("li");
+    li.innerHTML = `<div><div class="door">Lucka ${b.door} · ${esc(b.name)}</div>${q
+      ? `<div class="q">${esc(q.question)}</div><div class="a">Rätt: ${esc(q.options[q.answer] || "")}</div>`
+      : '<div class="none">Ingen fråga</div>'}</div>
+      <div class="controls"><button class="btn" type="button" data-act="edit">${q ? "Redigera" : "Skriv fråga"}</button>${q ? '<button class="btn danger" type="button" data-act="del">Ta bort</button>' : ""}</div>`;
+    li.querySelector('[data-act="edit"]').addEventListener("click", () => openQuiz(b, q));
+    const del = li.querySelector('[data-act="del"]');
+    if (del) armable(del, "Säker?", async () => {
+      try { apply(await api("DELETE", `/api/admin/quiz/${b.id}`), true); setStatus(`Frågan till ${b.name} är borttagen.`, "ok"); }
+      catch (e) { setStatus(`Kunde inte ta bort: ${e.message}`, "err"); }
+    });
+    ul.appendChild(li);
+  }
+}
+function openQuiz(b, q) {
+  quizEditing = b.id;
+  $("quizFormTitle").textContent = `Fråga till lucka ${b.door}: ${b.name}`;
+  $("q-question").value = q ? q.question : "";
+  for (let i = 0; i < 4; i++) $("q-opt" + i).value = q ? q.options[i] || "" : "";
+  document.querySelectorAll('[name="q-right"]').forEach(r => { r.checked = q ? +r.value === q.answer : r.value === "0"; });
+  $("q-expl").value = q ? q.explanation : "";
+  $("quizError").textContent = "";
+  $("quizDlg").showModal();
+  $("q-question").focus();
+}
+$("quizForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const raw = [0, 1, 2, 3].map(i => $("q-opt" + i).value.trim());
+  const right = +(document.querySelector('[name="q-right"]:checked')?.value ?? -1);
+  if (right < 0 || !raw[right]) { $("quizError").textContent = "Markera ett ifyllt alternativ som rätt."; return; }
+  const options = raw.filter(Boolean);
+  const answer = options.indexOf(raw[right]);
+  $("quizSave").disabled = true;
+  try {
+    apply(await api("PUT", `/api/admin/quiz/${quizEditing}`, { question: $("q-question").value, options, answer, explanation: $("q-expl").value }), true);
+    $("quizDlg").close();
+    setStatus("Frågan är sparad.", "ok");
+  } catch (err) {
+    $("quizError").textContent = err.message;
+  } finally {
+    $("quizSave").disabled = false;
+  }
+});
+$("quizCancel").addEventListener("click", () => $("quizDlg").close());
+$("quizGen").addEventListener("click", async () => {
+  quizBusy = true;
+  renderQuiz();
+  $("quizStatus").textContent = "Gemini skriver frågor… det kan ta en halv minut.";
+  try { const s = await api("POST", "/api/admin/quiz/generate"); quizBusy = false; apply(s, true); setStatus("Frågorna är klara. Läs gärna igenom dem.", "ok"); }
+  catch (e) { quizBusy = false; renderQuiz(); $("quizStatus").textContent = `Kunde inte skapa frågor: ${e.message}`; }
+});
 
 /* ---------- beer profile ---------- */
 let profileBusy = false, testProfileShown = null;

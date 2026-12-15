@@ -67,6 +67,10 @@ Testdatum (låtsas att det är t.ex. 10 december) sätts under *Testdatum* i adm
 
 Från julafton, när lucka 24 är öppnad, visas Tonys topplista under kalendern – alla öl sorterade efter betyg.
 
+## Frågesport
+
+Efter varje öl på tv:n kommer en allmänbildningsfråga med fyra alternativ; ni svarar högt och nästa tryck visar rätt svar och en förklaring (knappen *Frågor* stänger av dem). Frågorna till kalenderns 24 öl finns i `quizseed.go` och läggs in en gång när databasen uppgraderas. Under *Frågesport* i admin går de att läsa, ändra, skriva och ta bort, och Gemini kan skriva frågor till öl som saknar en. Besökare får frågorna först på julafton.
+
 ## Ölprofil
 
 När alla 24 luckor har minst ett betyg kan admin trycka på *Skapa ölprofil*. Gemini (Interactions API, `store: false`) läser öl, betyg, kommentarer och namn och skriver Tonys smakprofil med vad han gillar och inte gillar, korta profiler för resten av familjen, tre öl till nästa års kalender och en slutdom. Profilen sparas i databasen, så tv:n inte behöver nätet på julafton, och kan skapas om eller tas bort. Den visas på tv:n efter topplistan och i kalendern under topplistan, aldrig före julafton.
