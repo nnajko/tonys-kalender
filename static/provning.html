@@ -287,7 +287,7 @@ function steps() {
   for (let i = rank.length - 1; i >= 0; i--) all.push({ t: "reveal", idx: i });
   if (rank.length >= 2) all.push({ t: "podium" });
   for (const k of profileSlides()) all.push({ t: "profile", k });
-  all.push({ t: "sing" });
+  all.push({ t: "sing", k: 0 }, { t: "sing", k: 1 });
   return all;
 }
 
@@ -316,7 +316,7 @@ function render() {
   else if (cur.t === "reveal") renderReveal(cur.idx);
   else if (cur.t === "profile") renderProfile(cur.k, all);
   else if (cur.t === "podium") renderPodium(all);
-  else renderSing();
+  else renderSing(cur.k);
   // Every slide fades in; a reflow restarts the animation when the class was already there.
   if (!reducedMotion) { void view.offsetWidth; view.classList.add("enter"); }
   return cur;
@@ -583,7 +583,13 @@ function renderProfile(k, all) {
 
 /* ---------- sing along ---------- */
 const song = $("song");
-let lyrics = [], singRaf = 0, singNow = -2;
+// The evening ends with both songs: Tony's fars dag song, then the grandchildren's part 2.
+const SONGS = [
+  { src: "/en-lucka-om-dagen.mp3", text: "/lattext.txt", title: "En lucka om dagen", timing: () => cal.lyricsTiming },
+  { src: "/en-lucka-om-dagen-barn.mp3", text: "/lattext-barn.txt", title: "En lucka om dagen – del 2", timing: () => cal.lyricsTimingBarn },
+];
+let songK = 0, lyricsBy = [[], []], singRaf = 0, singNow = -2;
+let lyrics = lyricsBy[0];
 function parseLyrics(txt) {
   const out = []; let label = "";
   for (const raw of txt.split("\n")) {
@@ -596,26 +602,32 @@ function parseLyrics(txt) {
   return out;
 }
 async function loadLyrics() {
-  try { const res = await fetch("/lattext.txt"); if (res.ok) lyrics = parseLyrics(await res.text()); } catch {}
+  await Promise.all(SONGS.map(async (s, k) => {
+    try { const res = await fetch(s.text); if (res.ok) lyricsBy[k] = parseLyrics(await res.text()); } catch {}
+  }));
+  lyrics = lyricsBy[songK];
 }
-const synced = () => lyrics.length > 0 && (cal.lyricsTiming || []).length === lyrics.length;
+const timing = () => SONGS[songK].timing() || [];
+const synced = () => lyrics.length > 0 && timing().length === lyrics.length;
 
-function renderSing() {
-  const view = $("view");
+function renderSing(k = 0) {
+  const view = $("view"), s = SONGS[k];
+  // Moving between the two song slides swaps the track and starts the new one from the top.
+  if (k !== songK || song.getAttribute("src") !== s.src) { song.pause(); songK = k; lyrics = lyricsBy[k]; song.src = s.src; }
   view.className = "center sing";
   view.innerHTML = synced()
-    ? `<div class="karaoke"><p class="eyebrow" id="kLabel">Sjung med!</p><p class="prev" id="kPrev"></p><p class="cur" id="kCur">En lucka om dagen</p><p class="nxt" id="kNext">${esc(lyrics[0].text)}</p></div>`
-    : `<div><p class="eyebrow">Sjung med!</p><h1>En lucka om dagen</h1><div class="all-lyrics">${lyrics.map(l => `<span>${esc(l.text)}</span>`).join("")}</div></div>`;
-  $("progress").textContent = "God jul!";
+    ? `<div class="karaoke"><p class="eyebrow" id="kLabel">Sjung med!</p><p class="prev" id="kPrev"></p><p class="cur" id="kCur">${esc(s.title)}</p><p class="nxt" id="kNext">${esc(lyrics[0].text)}</p></div>`
+    : `<div><p class="eyebrow">Sjung med!</p><h1>${esc(s.title)}</h1><div class="all-lyrics">${lyrics.map(l => `<span>${esc(l.text)}</span>`).join("")}</div></div>`;
+  $("progress").textContent = k ? "Barnbarnens låt" : "God jul!";
   $("tasters").innerHTML = `<button class="btn" id="songBtn" type="button">${song.paused ? "Spela låten" : "Pausa"}</button>`;
   $("songBtn").addEventListener("click", () => (song.paused ? playSing() : song.pause()));
-  $("nextBtn").textContent = "→";
+  $("nextBtn").textContent = k < SONGS.length - 1 ? "Del 2 →" : "→";
   singNow = -2;
   if (song.paused) playSing(true);
   else singTick();
 }
 function playSing(fromStart) {
-  if (!song.getAttribute("src") || song.error) song.src = "/en-lucka-om-dagen.mp3";
+  if (!song.getAttribute("src") || song.error) song.src = SONGS[songK].src;
   if (fromStart || song.ended) song.currentTime = 0;
   song.play().catch(() => {});
 }
@@ -623,7 +635,7 @@ function singTick() {
   cancelAnimationFrame(singRaf);
   const cur = $("kCur");
   if (!cur || song.paused) return;
-  const t = cal.lyricsTiming;
+  const t = timing();
   let i = -1;
   while (i + 1 < t.length && t[i + 1] <= song.currentTime) i++;
   if (i !== singNow) {
@@ -631,7 +643,7 @@ function singTick() {
     const l = lyrics[i];
     $("kLabel").textContent = l && l.label ? l.label : "Sjung med!";
     $("kPrev").textContent = lyrics[i - 1] ? lyrics[i - 1].text : "";
-    cur.textContent = l ? l.text : "En lucka om dagen";
+    cur.textContent = l ? l.text : SONGS[songK].title;
     $("kNext").textContent = lyrics[i + 1] ? lyrics[i + 1].text : "";
     if (!reducedMotion) { cur.classList.remove("in"); void cur.offsetWidth; cur.classList.add("in"); }
   }

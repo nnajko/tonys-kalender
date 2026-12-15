@@ -41,7 +41,12 @@ func adminState(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	timing, err := lyricsTiming(r.Context())
+	timing, err := lyricsTiming(r.Context(), "")
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	timingBarn, err := lyricsTiming(r.Context(), "barn")
 	if err != nil {
 		serverError(w, err)
 		return
@@ -71,20 +76,21 @@ func adminState(w http.ResponseWriter, r *http.Request) {
 	}
 	t, _ := today(r)
 	writeJSON(w, map[string]any{
-		"quiz":           quizList,
-		"profile":        profile,
-		"profileUnrated": unrated,
-		"geminiReady":    gemini.key != "",
-		"geminiModel":    gemini.model,
-		"lyricsTiming":   timing,
-		"clientReset":    reset,
-		"tasters":        tasters,
-		"beers":          beers,
-		"unlocked":       unlockedDays(t, calendarYear()),
-		"today":          t.Format("2006-01-02"),
-		"realToday":      time.Now().In(stockholm).Format("2006-01-02"),
-		"fakeToday":      fake,
-		"year":           calendarYear(),
+		"quiz":             quizList,
+		"profile":          profile,
+		"profileUnrated":   unrated,
+		"geminiReady":      gemini.key != "",
+		"geminiModel":      gemini.model,
+		"lyricsTiming":     timing,
+		"lyricsTimingBarn": timingBarn,
+		"clientReset":      reset,
+		"tasters":          tasters,
+		"beers":            beers,
+		"unlocked":         unlockedDays(t, calendarYear()),
+		"today":            t.Format("2006-01-02"),
+		"realToday":        time.Now().In(stockholm).Format("2006-01-02"),
+		"fakeToday":        fake,
+		"year":             calendarYear(),
 	})
 }
 
@@ -390,6 +396,11 @@ func registerAdmin(mux *http.ServeMux, a *auth) {
 	}))
 
 	mux.HandleFunc("PUT /api/admin/lyrics-timing", guard(func(w http.ResponseWriter, r *http.Request) {
+		key, ok := songTimingKeys[r.URL.Query().Get("song")]
+		if !ok {
+			http.Error(w, "okänd låt", http.StatusBadRequest)
+			return
+		}
 		var t []float64
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&t); err != nil || len(t) > 200 {
 			http.Error(w, "ogiltiga tider", http.StatusBadRequest)
@@ -406,7 +417,7 @@ func registerAdmin(mux *http.ServeMux, a *auth) {
 			b, _ := json.Marshal(t)
 			val = string(b)
 		}
-		if err := db.setSetting(r.Context(), lyricsTimingKey, val); err != nil {
+		if err := db.setSetting(r.Context(), key, val); err != nil {
 			serverError(w, err)
 			return
 		}

@@ -235,7 +235,14 @@ dialog::backdrop { background: rgba(4, 8, 12, .7); }
 
   <section id="karaoke" class="testdate karaoke" aria-labelledby="karaokeTitle">
     <h2 id="karaokeTitle">Karaoke</h2>
-    <p>Klocka låttexten så att den följer musiken, både i kalenderns textruta och på tv:n på julafton. Tryck på <strong>Börja klocka</strong>, och tryck sedan på <strong>Ny rad</strong> (eller mellanslag) precis när varje rad börjar sjungas.</p>
+    <p>Klocka låttexten så att den följer musiken, både i kalenderns textruta och på tv:n på julafton. Tryck på <strong>Börja klocka</strong>, och tryck sedan på <strong>Ny rad</strong> (eller mellanslag) precis när varje rad börjar sjungas. Båda låtarna klockas var för sig.</p>
+    <div class="ctl">
+      <label for="kSongSel">Låt</label>
+      <select id="kSongSel">
+        <option value="0">Del 1 · Tonys farsdagslåt</option>
+        <option value="1">Del 2 · barnbarnen</option>
+      </select>
+    </div>
     <p class="now" id="kNow" hidden></p>
     <div class="ctl">
       <button class="btn primary" type="button" id="kStart">Börja klocka</button>
@@ -542,6 +549,12 @@ armable($("clientReset"), "Säker? Tryck igen", async () => {
 
 /* ---------- karaoke ---------- */
 const kSong = $("kSong"), kNow = $("kNow");
+const K_SONGS = [
+  { id: "", src: "/en-lucka-om-dagen.mp3", text: "/lattext.txt", timing: () => state.lyricsTiming },
+  { id: "barn", src: "/en-lucka-om-dagen-barn.mp3", text: "/lattext-barn.txt", timing: () => state.lyricsTimingBarn },
+];
+let kSongIdx = 0;
+const kCur = () => K_SONGS[kSongIdx];
 let kLines = null, kTimes = [], kMode = "";
 function parseLyrics(txt) {
   const out = []; let label = "";
@@ -556,15 +569,18 @@ function parseLyrics(txt) {
 }
 async function ensureLyrics() {
   if (kLines) return kLines;
-  const res = await fetch("/lattext.txt", { credentials: "same-origin" });
+  const want = kSongIdx;
+  const res = await fetch(kCur().text, { credentials: "same-origin" });
   if (!res.ok) throw new Error(`kunde inte hämta texten (${res.status})`);
-  kLines = parseLyrics(await res.text());
-  return kLines;
+  const lines = parseLyrics(await res.text());
+  if (want === kSongIdx) kLines = lines;
+  return lines;
 }
 const secs = v => v.toLocaleString("sv-SE", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 function renderKaraoke() {
-  const t = state.lyricsTiming || [];
+  const t = kCur().timing() || [];
   const busy = kMode !== "";
+  $("kSongSel").disabled = busy;
   $("kStart").hidden = busy; $("kPreview").hidden = busy || !t.length;
   $("kTap").hidden = kMode !== "clock"; $("kStop").hidden = !busy;
   for (const id of ["kEarlier", "kLater", "kClear"]) $(id).hidden = busy || !t.length;
@@ -580,7 +596,7 @@ function showLine(i, verb) {
     : `<small>Klart</small>Alla rader är klockade.`;
 }
 function startSong() {
-  if (!kSong.getAttribute("src") || kSong.error) kSong.src = "/en-lucka-om-dagen.mp3";
+  if (kSong.getAttribute("src") !== kCur().src || kSong.error) kSong.src = kCur().src;
   kSong.currentTime = 0;
   return kSong.play();
 }
@@ -589,7 +605,7 @@ function stopKaraoke() {
 }
 let kRaf = 0;
 async function saveTiming(t, msg) {
-  try { apply(await api("PUT", "/api/admin/lyrics-timing", t), true); setStatus(msg, "ok"); }
+  try { apply(await api("PUT", `/api/admin/lyrics-timing${kCur().id ? `?song=${kCur().id}` : ""}`, t), true); setStatus(msg, "ok"); }
   catch (e) { setStatus(`Kunde inte spara tiderna: ${e.message}`, "err"); }
 }
 $("kStart").addEventListener("click", async () => {
@@ -617,7 +633,7 @@ $("kStop").addEventListener("click", stopKaraoke);
 kSong.addEventListener("ended", () => { if (kMode) stopKaraoke(); });
 $("kPreview").addEventListener("click", async () => {
   try { await ensureLyrics(); } catch (e) { setStatus(e.message, "err"); return; }
-  const t = state.lyricsTiming || [];
+  const t = kCur().timing() || [];
   kMode = "preview"; renderKaraoke();
   let cur = -2;
   const tick = () => {
@@ -630,11 +646,18 @@ $("kPreview").addEventListener("click", async () => {
   try { await startSong(); } catch (e) { setStatus(`Kunde inte spela låten: ${e.message}`, "err"); stopKaraoke(); return; }
   tick();
 });
-const shift = d => saveTiming((state.lyricsTiming || []).map(v => Math.max(0, Math.round((v + d) * 100) / 100)), `Alla rader flyttade ${d < 0 ? "tidigare" : "senare"} ${secs(Math.abs(d))} s.`);
+const shift = d => saveTiming((kCur().timing() || []).map(v => Math.max(0, Math.round((v + d) * 100) / 100)), `Alla rader flyttade ${d < 0 ? "tidigare" : "senare"} ${secs(Math.abs(d))} s.`);
 $("kEarlier").addEventListener("click", () => shift(-0.2));
 $("kLater").addEventListener("click", () => shift(0.2));
 armable($("kClear"), "Säker?", () => saveTiming([], "Karaoketiderna är borttagna."));
 ensureLyrics().then(() => state && renderKaraoke()).catch(() => {});
+$("kSongSel").addEventListener("change", e => {
+  kSongIdx = +e.target.value;
+  kLines = null;
+  kSong.pause(); kSong.removeAttribute("src");
+  renderKaraoke();
+  ensureLyrics().then(renderKaraoke).catch(err => setStatus(err.message, "err"));
+});
 
 /* ---------- people ---------- */
 function renderPeople() {

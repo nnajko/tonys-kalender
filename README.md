@@ -36,7 +36,7 @@ Cloudflare Tunnel: public hostname → Service `HTTP`, URL `app:8080`. Utan tunn
 
 ## Intro och musik
 
-Första besöket visar ett fars dag-intro; knappen startar låten (`static/en-lucka-om-dagen.mp3`). Visa introt igen med `https://DOMÄN/#intro`.
+Första besöket visar ett fars dag-intro; knappen startar låten (`static/en-lucka-om-dagen.mp3`, text i `static/lattext.txt`). Del 2 med barnbarnen (`static/en-lucka-om-dagen-barn.mp3`, `static/lattext-barn.txt`) väljs i textrutan och spelas efter del 1 i slutet av provningen på tv:n. Karaoketiderna klockas för varje låt under *Karaoke* i admin. Visa introt igen med `https://DOMÄN/#intro`.
 
 ## Backup
 

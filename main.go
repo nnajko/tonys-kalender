@@ -45,8 +45,9 @@ type calendar struct {
 	Reset   string   `json:"reset,omitempty"`
 	Tasters []Taster `json:"tasters"`
 	Doors   []door   `json:"doors"`
-	// LyricsTiming holds the start second of each lyric line, clocked in admin.
-	LyricsTiming []float64 `json:"lyricsTiming,omitempty"`
+	// LyricsTiming holds the start second of each lyric line, clocked in admin; LyricsTimingBarn is the same for part 2.
+	LyricsTiming     []float64 `json:"lyricsTiming,omitempty"`
+	LyricsTimingBarn []float64 `json:"lyricsTimingBarn,omitempty"`
 	// Profile is Gemini's beer profile, shown from julafton so it cannot spoil anything earlier.
 	Profile *beerProfile `json:"profile,omitempty"`
 }
@@ -67,8 +68,11 @@ const (
 	lyricsTimingKey = "lyrics_timing"
 )
 
-func lyricsTiming(ctx context.Context) ([]float64, error) {
-	v, err := db.setting(ctx, lyricsTimingKey)
+// songTimingKeys maps a song ("" is part 1, "barn" the grandchildren's part 2) to the setting holding its karaoke times.
+var songTimingKeys = map[string]string{"": lyricsTimingKey, "barn": "lyrics_timing_barn"}
+
+func lyricsTiming(ctx context.Context, song string) ([]float64, error) {
+	v, err := db.setting(ctx, songTimingKeys[song])
 	if err != nil || v == "" {
 		return nil, err
 	}
@@ -140,12 +144,17 @@ func handleCalendar(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	timing, err := lyricsTiming(r.Context())
+	timing, err := lyricsTiming(r.Context(), "")
 	if err != nil {
 		serverError(w, err)
 		return
 	}
-	c := calendar{LyricsTiming: timing, Reset: reset, Tasters: tasters, Year: year, Today: t.Format("2006-01-02"), Unlocked: n, TestMode: test, NextDay: secondsToMidnight(), Doors: make([]door, 0, doorCount)}
+	timingBarn, err := lyricsTiming(r.Context(), "barn")
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	c := calendar{LyricsTiming: timing, LyricsTimingBarn: timingBarn, Reset: reset, Tasters: tasters, Year: year, Today: t.Format("2006-01-02"), Unlocked: n, TestMode: test, NextDay: secondsToMidnight(), Doors: make([]door, 0, doorCount)}
 	if n >= doorCount {
 		if c.Profile, err = db.profile(r.Context()); err != nil {
 			serverError(w, err)
