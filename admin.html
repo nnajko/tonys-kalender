@@ -33,6 +33,7 @@ h1 { font-family: var(--display); font-weight: 400; font-size: clamp(28px, 5vw, 
 h2 { font-family: var(--display); font-weight: 400; font-size: 24px; margin: 0; }
 .meta { font-family: var(--mono); font-size: 13px; color: var(--muted); margin: 0; }
 .meta a { color: var(--brass); }
+.meta a.fake { color: #f3a1a5; font-weight: 600; }
 .help { color: var(--muted); margin: 0; max-width: 72ch; }
 .testdate { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .testdate.active { border-color: var(--danger); background: linear-gradient(90deg, #3a1a1d, var(--surface) 70%); }
@@ -46,6 +47,13 @@ h2 { font-family: var(--display); font-weight: 400; font-size: 24px; margin: 0; 
 .testdate .ctl { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .testdate input[type="date"] { font: inherit; font-size: 14px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); }
 .testdate input[type="date"]:focus-visible { outline: 3px solid var(--brass); outline-offset: 2px; }
+.adminnav { position: sticky; top: 0; z-index: 9; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; margin: 0 -8px; padding: 8px; background: rgba(13, 22, 32, .92); backdrop-filter: blur(6px); border-bottom: 1px solid var(--line); }
+.adminnav::-webkit-scrollbar { display: none; }
+.adminnav a { flex: none; padding: 5px 11px; border-radius: 999px; color: var(--muted); font-size: 13px; font-weight: 600; text-decoration: none; }
+.adminnav a:hover { color: var(--ink); background: var(--raise); }
+.adminnav a.on { color: #1a1206; background: var(--brass); }
+.adminnav a:focus-visible { outline: 3px solid var(--brass); outline-offset: 1px; }
+section[id] { scroll-margin-top: 64px; }
 .section-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; }
 .section-head p { margin: 0; color: var(--muted); font-size: 14px; }
 
@@ -156,7 +164,61 @@ dialog::backdrop { background: rgba(4, 8, 12, .7); }
       <form method="post" action="/admin/logout"><button class="btn" type="submit">Logga ut</button></form>
     </div>
   </header>
-  <p class="help">Flytta öl mellan luckor med pilarna, eller dra ett öl till en annan lucka för att byta plats på dem, och tryck sedan på <strong>Spara luckor</strong>. Öl som inte ligger i någon lucka hamnar i reserven. Betyg hör till ölet och följer med när du flyttar det. Undvik att ändra luckor som redan är öppna, eftersom Tony då ser ett annat öl där än tidigare.</p>
+  <nav class="adminnav" aria-label="Avsnitt">
+    <a href="#luckor">Luckor</a><a href="#reserv">Reserv</a><a href="#personer">Personer</a><a href="#fragesport">Frågesport</a><a href="#olprofil">Ölprofil</a><a href="#export">Export</a><a href="#testdate">Testdatum</a><a href="#karaoke">Karaoke</a><a href="#intro">Intro</a><a href="#radera">Radera</a>
+  </nav>
+
+  <section id="luckor" aria-labelledby="doorsTitle">
+    <div class="section-head"><h2 id="doorsTitle">Luckor</h2><p id="doorCount"></p></div>
+    <p class="help">Flytta öl mellan luckor med pilarna, eller dra ett öl till en annan lucka för att byta plats på dem, och tryck sedan på <strong>Spara luckor</strong>. Öl som inte ligger i någon lucka hamnar i reserven. Betyg hör till ölet och följer med när du flyttar det. Undvik att ändra luckor som redan är öppna, eftersom Tony då ser ett annat öl där än tidigare.</p>
+    <ol class="list" id="doors"></ol>
+  </section>
+
+  <section id="reserv" class="reserve" aria-labelledby="reserveTitle">
+    <div class="section-head">
+      <h2 id="reserveTitle">Reserv</h2>
+      <button class="btn primary" id="addBeer" type="button">Lägg till öl</button>
+    </div>
+    <ol class="list" id="reserve"></ol>
+  </section>
+
+  <section id="personer" aria-labelledby="peopleTitle">
+    <div class="section-head"><h2 id="peopleTitle">Personer</h2><p>Läggs till från luckorna. Tar du bort någon försvinner hens betyg.</p></div>
+    <ul class="people-list" id="people"></ul>
+  </section>
+
+  <section id="fragesport" class="testdate" aria-labelledby="quizTitle">
+    <h2 id="quizTitle">Frågesport</h2>
+    <p>En allmänbildningsfråga per öl som visas på tv:n efter ölet. Ni svarar högt och nästa tryck visar rätt svar. Frågan till en lucka skickas med ölet när luckan är öppen. Läs gärna igenom dem och ändra det du vill.</p>
+    <div class="ctl">
+      <button class="btn" id="quizGen" type="button">Låt Gemini skriva frågor som saknas</button>
+      <span class="status" id="quizStatus" aria-live="polite"></span>
+    </div>
+    <ol class="quiz-list" id="quizList"></ol>
+  </section>
+
+  <section id="olprofil" class="testdate" aria-labelledby="profileTitle">
+    <h2 id="profileTitle">Ölprofil</h2>
+    <p>Gemini läser alla betyg och kommentarer och skriver Tonys smakprofil, korta profiler för resten av familjen, tips till nästa års kalender och en slutdom över månaden. Den visas på tv:n efter topplistan och i kalendern från julafton. Öl, betyg, kommentarer och namn skickas till Google för att skapa den.</p>
+    <p class="warn" id="profileInfo"></p>
+    <div class="ctl">
+      <button class="btn primary" id="profileGen" type="button">Skapa ölprofil</button>
+      <button class="btn" id="profileTest" type="button">Testa med slumpade betyg</button>
+      <button class="btn danger" id="profileDel" type="button" hidden>Ta bort profilen</button>
+      <span class="status" id="profileStatus" aria-live="polite"></span>
+    </div>
+    <div class="profile-preview" id="profilePreview" hidden></div>
+  </section>
+
+  <section id="export" class="testdate" aria-labelledby="exportTitle">
+    <h2 id="exportTitle">Exportera</h2>
+    <p>Alla betyg och kommentarer som fil, eller topplistan som en sida att skriva ut och spara som minne.</p>
+    <div class="ctl">
+      <a class="btn primary" href="/admin/topplista" target="_blank" rel="noopener">Topplistan för utskrift</a>
+      <a class="btn" href="/api/admin/export.csv" download>Ladda ner CSV (Excel)</a>
+      <a class="btn" href="/api/admin/export.json" download>Ladda ner JSON</a>
+    </div>
+  </section>
 
   <section class="testdate" id="testdate" aria-labelledby="testTitle">
     <h2 id="testTitle">Testdatum</h2>
@@ -171,16 +233,7 @@ dialog::backdrop { background: rgba(4, 8, 12, .7); }
     </div>
   </section>
 
-  <section class="testdate" aria-labelledby="resetTitle">
-    <h2 id="resetTitle">Visa introt igen</h2>
-    <p>Nollställer det som sparas i besökarnas webbläsare: att fars dag-introt är sett, vilka luckor som är öppnade, pausad musik, vald person och tv-lägets position. Det slår igenom nästa gång sidan laddas på varje enhet. Betyg och PIN-kod påverkas inte.</p>
-    <div class="ctl">
-      <button class="btn danger" type="button" id="clientReset">Nollställ alla besökare</button>
-      <span class="status" id="resetStatus" aria-live="polite"></span>
-    </div>
-  </section>
-
-  <section class="testdate karaoke" aria-labelledby="karaokeTitle">
+  <section id="karaoke" class="testdate karaoke" aria-labelledby="karaokeTitle">
     <h2 id="karaokeTitle">Karaoke</h2>
     <p>Klocka låttexten så att den följer musiken, både i kalenderns textruta och på tv:n på julafton. Tryck på <strong>Börja klocka</strong>, och tryck sedan på <strong>Ny rad</strong> (eller mellanslag) precis när varje rad börjar sjungas.</p>
     <p class="now" id="kNow" hidden></p>
@@ -197,58 +250,16 @@ dialog::backdrop { background: rgba(4, 8, 12, .7); }
     <audio id="kSong" preload="none"></audio>
   </section>
 
-  <section aria-labelledby="doorsTitle">
-    <div class="section-head"><h2 id="doorsTitle">Luckor</h2><p id="doorCount"></p></div>
-    <ol class="list" id="doors"></ol>
-  </section>
-
-  <section aria-labelledby="peopleTitle">
-    <div class="section-head"><h2 id="peopleTitle">Personer</h2><p>Läggs till från luckorna. Tar du bort någon försvinner hens betyg.</p></div>
-    <ul class="people-list" id="people"></ul>
-  </section>
-
-  <section class="reserve" aria-labelledby="reserveTitle">
-    <div class="section-head">
-      <h2 id="reserveTitle">Reserv</h2>
-      <button class="btn primary" id="addBeer" type="button">Lägg till öl</button>
-    </div>
-    <ol class="list" id="reserve"></ol>
-  </section>
-
-  <section class="testdate" aria-labelledby="exportTitle">
-    <h2 id="exportTitle">Exportera</h2>
-    <p>Alla betyg och kommentarer som fil, eller topplistan som en sida att skriva ut och spara som minne.</p>
+  <section id="intro" class="testdate" aria-labelledby="resetTitle">
+    <h2 id="resetTitle">Visa introt igen</h2>
+    <p>Nollställer det som sparas i besökarnas webbläsare: att fars dag-introt är sett, vilka luckor som är öppnade, pausad musik, vald person och tv-lägets position. Det slår igenom nästa gång sidan laddas på varje enhet. Betyg och PIN-kod påverkas inte.</p>
     <div class="ctl">
-      <a class="btn primary" href="/admin/topplista" target="_blank" rel="noopener">Topplistan för utskrift</a>
-      <a class="btn" href="/api/admin/export.csv" download>Ladda ner CSV (Excel)</a>
-      <a class="btn" href="/api/admin/export.json" download>Ladda ner JSON</a>
+      <button class="btn danger" type="button" id="clientReset">Nollställ alla besökare</button>
+      <span class="status" id="resetStatus" aria-live="polite"></span>
     </div>
   </section>
 
-  <section class="testdate" aria-labelledby="profileTitle">
-    <h2 id="profileTitle">Ölprofil</h2>
-    <p>Gemini läser alla betyg och kommentarer och skriver Tonys smakprofil, korta profiler för resten av familjen, tips till nästa års kalender och en slutdom över månaden. Den visas på tv:n efter topplistan och i kalendern från julafton. Öl, betyg, kommentarer och namn skickas till Google för att skapa den.</p>
-    <p class="warn" id="profileInfo"></p>
-    <div class="ctl">
-      <button class="btn primary" id="profileGen" type="button">Skapa ölprofil</button>
-      <button class="btn" id="profileTest" type="button">Testa med slumpade betyg</button>
-      <button class="btn danger" id="profileDel" type="button" hidden>Ta bort profilen</button>
-      <span class="status" id="profileStatus" aria-live="polite"></span>
-    </div>
-    <div class="profile-preview" id="profilePreview" hidden></div>
-  </section>
-
-  <section class="testdate" aria-labelledby="quizTitle">
-    <h2 id="quizTitle">Frågesport</h2>
-    <p>En allmänbildningsfråga per öl som visas på tv:n efter ölet. Ni svarar högt och nästa tryck visar rätt svar. Frågan till en lucka skickas med ölet när luckan är öppen. Läs gärna igenom dem och ändra det du vill.</p>
-    <div class="ctl">
-      <button class="btn" id="quizGen" type="button">Låt Gemini skriva frågor som saknas</button>
-      <span class="status" id="quizStatus" aria-live="polite"></span>
-    </div>
-    <ol class="quiz-list" id="quizList"></ol>
-  </section>
-
-  <section class="testdate danger-zone" aria-labelledby="dangerTitle">
+  <section id="radera" class="testdate danger-zone" aria-labelledby="dangerTitle">
     <h2 id="dangerTitle">Radera alla betyg</h2>
     <p>Tar bort alla betyg och kommentarer från alla personer. Det går bara att få tillbaka från en backup. Skriv <strong>RADERA</strong> för att låsa upp knappen.</p>
     <div class="ctl">
@@ -344,7 +355,7 @@ function apply(s, keepDraft = false) {
   const wasDirty = keepDraft && draft.length === DOORS && dirty();
   draft = wasDirty ? draft.map(id => (beers.has(id) ? id : 0)) : [...saved];
   const open = s.unlocked;
-  $("meta").innerHTML = `${s.fakeToday ? "Testdatum" : "Idag"} ${esc(s.today)} · ${open === 0 ? "inga luckor öppna" : `lucka 1–${open} öppna`} · <a href="/">Till kalendern</a>`;
+  $("meta").innerHTML = `${s.fakeToday ? `<a class="fake" href="#testdate">Testdatum ${esc(s.today)}</a>` : `Idag ${esc(s.today)}`} · ${open === 0 ? "inga luckor öppna" : `lucka 1–${open} öppna`} · <a href="/">Till kalendern</a>`;
   renderTestDate();
   renderPeople();
   renderKaraoke();
@@ -670,6 +681,21 @@ function renameForm(li, t) {
   ok.addEventListener("click", submit);
   cancel.addEventListener("click", renderPeople);
   input.addEventListener("keydown", e => { if (e.key === "Enter") submit(); else if (e.key === "Escape") renderPeople(); });
+}
+
+/* ---------- section menu: highlight the section in view ---------- */
+{
+  const links = [...document.querySelectorAll(".adminnav a")];
+  const seen = new Map();
+  const io = new IntersectionObserver(entries => {
+    for (const e of entries) seen.set(e.target.id, e.isIntersecting ? e.intersectionRatio : 0);
+    const top = links.map(a => a.hash.slice(1)).find(id => seen.get(id) > 0);
+    links.forEach(a => {
+      a.classList.toggle("on", a.hash.slice(1) === top);
+      if (a.hash.slice(1) === top) a.scrollIntoView({ block: "nearest", inline: "nearest" });
+    });
+  }, { rootMargin: "-64px 0px -55% 0px", threshold: [0, .01] });
+  links.forEach(a => { const el = document.getElementById(a.hash.slice(1)); if (el) io.observe(el); });
 }
 
 /* ---------- quiz ---------- */

@@ -75,7 +75,7 @@ func (s *store) migrate(ctx context.Context) error {
 	if err := s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	steps := []func(context.Context, *sql.Tx) error{migrateV1, migrateV2, migrateV3, migrateV4}
+	steps := []func(context.Context, *sql.Tx) error{migrateV1, migrateV2, migrateV3, migrateV4, migrateV5}
 	for v := version; v < len(steps); v++ {
 		tx, err := s.db.BeginTx(ctx, nil)
 		if err != nil {

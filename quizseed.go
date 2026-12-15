@@ -133,6 +133,14 @@ var seedQuiz = map[string]quizQ{
 	},
 }
 
+// migrateV5 shortens the first gose question, which was too long for the TV, unless it has been edited.
+func migrateV5(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, "UPDATE quiz SET question = ? WHERE question = ?",
+		seedQuiz["Freigeist Ur Gose"].Question,
+		"Gose kommer från Goslar men blev under 1700- och 1800-talen en annan tysk stads eget öl, där det fortfarande finns gosekrogar. Vilken stad?")
+	return err
+}
+
 // seedQuizFor stores the written questions for the beers in the database that have none.
 // It runs once, as part of the migration that creates the quiz table.
 func seedQuizFor(ctx context.Context, tx *sql.Tx) error {

@@ -43,15 +43,22 @@ body {
 
 /* beer view */
 .stage { min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.4fr); gap: 4vw; align-items: center; }
-.glass-wrap { height: 100%; max-height: 62vh; display: grid; grid-template-rows: minmax(0, 1fr) auto; justify-items: center; align-items: center; gap: 2vh; }
-.qr { display: flex; align-items: center; gap: 1.2vw; font-size: .7em; line-height: 1.3; color: var(--muted); }
-.qr img { width: 22vh; height: 22vh; border-radius: 1vh; background: #fff; flex: none; }
-.qr span { max-width: 9em; text-wrap: balance; }
-.glass { height: 100%; aspect-ratio: 1 / 2.3; max-width: 100%; border-radius: 1vh 1vh 4vh 4vh; border: .4vh solid rgba(255,255,255,.25); position: relative; overflow: hidden; background: var(--beer); box-shadow: 0 0 8vh color-mix(in srgb, var(--beer) 45%, transparent); transition: background .6s ease, box-shadow .6s ease; }
-.glass::before { content: ""; position: absolute; inset: 0 0 auto; height: 15%; background: linear-gradient(#fffdf6, #efe3c7); }
+.glass-wrap { height: 100%; max-height: 68vh; display: grid; place-items: center; }
+/* The QR card closes the story column, so the glass gets the whole left side. */
+.qr { display: flex; align-items: center; gap: 1.2vw; margin-top: 1.4vh; padding: 1.2vh; padding-right: 1.6vw; align-self: flex-start; border-radius: 1.4vh; background: rgba(21, 33, 45, .85); border: 1px solid var(--line); font-size: .75em; line-height: 1.3; color: var(--muted); }
+.qr img { width: 17vh; height: 17vh; border-radius: .8vh; background: #fff; flex: none; }
+.qr b { display: block; color: var(--ink); font-size: 1.15em; }
+.qr span { max-width: 14em; text-wrap: balance; }
+.glass { height: 100%; aspect-ratio: 1 / 2.3; max-width: 100%; border-radius: 1vh 1vh 4vh 4vh; border: .4vh solid rgba(255,255,255,.25); position: relative; overflow: hidden; background: rgba(255,255,255,.04); box-shadow: 0 0 8vh color-mix(in srgb, var(--beer) 45%, transparent); }
+.glass .liquid { position: absolute; inset: auto 0 0; height: 100%; background: var(--beer); }
+.glass .liquid::before { content: ""; position: absolute; inset: 0 0 auto; height: 15%; background: linear-gradient(#fffdf6, #efe3c7); }
+.glass.pour .liquid { animation: pour 1.6s cubic-bezier(.3, .8, .4, 1) .25s backwards; }
+.glass.pour .liquid::before { animation: foam 1.6s ease-out .25s backwards; }
+@keyframes pour { from { height: 0; } }
+@keyframes foam { 0% { height: 0; } 70% { height: 26%; } }
 .glass::after { content: ""; position: absolute; top: 20%; bottom: 8%; left: 14%; width: 7%; background: rgba(255,255,255,.22); border-radius: 1vh; }
 .story { min-width: 0; display: flex; flex-direction: column; gap: 1.6vh; }
-.story h1 { font-family: var(--display); font-weight: 400; font-size: clamp(36px, 6.2vw, 120px); line-height: 1; margin: 0; text-wrap: balance; text-shadow: 0 .3vh 3vh rgba(227, 176, 79, .25); }
+.story h1 { font-family: var(--display); font-weight: 400; font-size: clamp(34px, 5.4vw, 104px); line-height: 1; margin: 0; text-wrap: balance; text-shadow: 0 .3vh 3vh rgba(227, 176, 79, .25); }
 .facts { display: flex; flex-wrap: wrap; gap: .5em; margin: 0; padding: 0; list-style: none; }
 .facts li { font-family: var(--mono); font-size: .8em; padding: .2em .8em; border: 1px solid var(--line); border-radius: 999px; }
 .desc { margin: 0; color: var(--muted); max-width: 55ch; }
@@ -66,6 +73,25 @@ body {
 .taster.done .mark { color: #8fd19b; }
 .avg { font-family: var(--display); font-size: 1.6em; line-height: 1; color: var(--brass); margin-right: .4em; }
 .waiting { color: var(--muted); font-size: .8em; }
+
+/* slide transitions and evening progress */
+#view.enter { animation: view-in .5s cubic-bezier(.2, .8, .3, 1); }
+@keyframes view-in { from { opacity: 0; transform: translateY(1.6vh); } }
+.bar-top { position: fixed; inset: 0 0 auto; height: .5vh; min-height: 3px; z-index: 60; background: rgba(255, 255, 255, .06); }
+.bar-top i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #c9902e, #f3cf72); box-shadow: 0 0 1.4vh rgba(243, 207, 114, .6); transition: width .6s ease; }
+
+/* podium */
+.podium { display: flex; align-items: flex-end; justify-content: center; gap: 5vw; height: 62vh; width: 100%; }
+.podium .step { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 1.4vh; height: 100%; width: 22vw; text-align: center; animation: rise-up .9s cubic-bezier(.2, 1.2, .4, 1) backwards; }
+.podium .step:nth-child(1) { animation-delay: .5s; }
+.podium .step:nth-child(2) { animation-delay: 1.3s; }
+.podium .step:nth-child(3) { animation-delay: 0s; }
+@keyframes rise-up { from { opacity: 0; transform: translateY(8vh); } }
+.podium .glass { height: var(--h); max-height: none; }
+.podium .place { font-family: var(--display); font-size: clamp(30px, 4vw, 80px); line-height: 1; color: var(--brass); }
+.podium .p1 .place { font-size: clamp(40px, 6vw, 120px); }
+.podium .nm { font-weight: 700; font-size: 1.05em; line-height: 1.2; text-wrap: balance; }
+.podium .sc { font-family: var(--mono); color: var(--muted); }
 
 /* reveal */
 .reveal { min-height: 0; display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 4vw; align-items: center; }
@@ -151,19 +177,21 @@ body {
 
 @media (max-aspect-ratio: 1/1) {
   .stage, .reveal { grid-template-columns: 1fr; align-content: center; }
-  .glass-wrap { max-height: 34vh; }
-  .qr img { width: 10vh; height: 10vh; }
+  .glass-wrap { max-height: 30vh; }
+  .qr img { width: 11vh; height: 11vh; }
+  .podium { gap: 3vw; }
   .ladder { max-height: 30vh; }
   .cards { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
   .spot.drum .place, .spot.pop, .bars .bar i, .karaoke .cur.in { animation: none; }
-  .glass { transition: none; }
+  .glass.pour .liquid, .glass.pour .liquid::before, #view.enter, .podium .step { animation: none; }
 }
 </style>
 </head>
 <body>
 <canvas id="fx" aria-hidden="true"></canvas>
+<div class="bar-top" aria-hidden="true"><i id="evening"></i></div>
 <div class="app">
   <div class="top">
     <p class="eyebrow">Tonys kalender · Provsmakning</p>
@@ -257,6 +285,7 @@ function steps() {
   all.push({ t: "ready" });
   const rank = ranking();
   for (let i = rank.length - 1; i >= 0; i--) all.push({ t: "reveal", idx: i });
+  if (rank.length >= 2) all.push({ t: "podium" });
   for (const k of profileSlides()) all.push({ t: "profile", k });
   all.push({ t: "sing" });
   return all;
@@ -264,8 +293,8 @@ function steps() {
 
 /* ---------- views ---------- */
 function render() {
-  const view = $("view");
   if (!beers.length) {
+    const view = $("view");
     view.className = "center";
     view.innerHTML = `<div><h1>Inga öl än</h1><p>Luckorna har inte öppnats än. Kom tillbaka på julafton.</p></div>`;
     $("progress").textContent = "";
@@ -277,13 +306,19 @@ function render() {
   const cur = all[step];
   if (frozen && (cur.t === "beer" || cur.t === "wrap" || cur.t === "ready")) { setFrozen(null); return render(); }
   if (cur.t !== "sing") stopSing();
+  $("evening").style.width = `${(step / Math.max(1, all.length - 1)) * 100}%`;
+  const view = $("view");
+  view.classList.remove("enter");
   if (cur.t === "beer") renderBeer(cur.d, beers.indexOf(cur.d), beers.length);
   else if (cur.t === "quiz") renderQuiz(cur, beers.length);
   else if (cur.t === "wrap") renderWrap(cur.w, all);
   else if (cur.t === "ready") renderReady();
   else if (cur.t === "reveal") renderReveal(cur.idx);
   else if (cur.t === "profile") renderProfile(cur.k, all);
+  else if (cur.t === "podium") renderPodium(all);
   else renderSing();
+  // Every slide fades in; a reflow restarts the animation when the class was already there.
+  if (!reducedMotion) { void view.offsetWidth; view.classList.add("enter"); }
   return cur;
 }
 
@@ -291,13 +326,14 @@ function renderBeer(d, i, n) {
   const b = d.beer, view = $("view");
   view.className = "stage";
   view.innerHTML = `
-    <div class="glass-wrap"><div class="glass" style="--beer:${esc(b.color)}"></div>${qrOn ? `<div class="qr"><img src="/api/qr/${d.day}" alt=""><span>Skanna för att betygsätta lucka ${d.day}</span></div>` : ""}</div>
+    <div class="glass-wrap"><div class="glass${reducedMotion ? "" : " pour"}" style="--beer:${esc(b.color)}"><span class="liquid"></span></div></div>
     <div class="story">
       <p class="eyebrow">Lucka ${d.day}</p>
       <h1>${esc(b.name)}</h1>
       <ul class="facts">${[b.style, b.country, b.abv ? `${fmt(b.abv)} %` : "", b.cl ? `${fmt(b.cl)} cl` : ""].filter(Boolean).map(x => `<li>${esc(x)}</li>`).join("")}</ul>
       ${b.text ? `<p class="desc">${esc(b.text)}</p>` : ""}
       ${b.fact ? `<p class="fact"><b>Visste du att…</b>${esc(b.fact)}</p>` : ""}
+      ${qrOn ? `<div class="qr"><img src="/api/qr/${d.day}" alt=""><span><b>Betygsätt med mobilen</b>Skanna för att öppna lucka ${d.day}</span></div>` : ""}
     </div>`;
   $("progress").textContent = `Öl ${i + 1} av ${n}`;
   renderTasters(d);
@@ -487,7 +523,28 @@ function renderReveal(idx) {
     }).reverse().join("")}</ol>`;
   $("progress").textContent = `Plats ${place} av ${total}`;
   $("tasters").innerHTML = "";
-  $("nextBtn").textContent = idx === 0 ? (cal.profile ? "Ölprofilen →" : "Sjung med →") : "Nästa →";
+  $("nextBtn").textContent = idx === 0 ? (rank.length >= 2 ? "Pallen →" : cal.profile ? "Ölprofilen →" : "Sjung med →") : "Nästa →";
+}
+
+/* ---------- podium: the top three side by side ---------- */
+function renderPodium(all) {
+  const rank = ranking(), view = $("view");
+  const top = rank.slice(0, 3);
+  // Second on the left, first in the middle, third on the right.
+  const order = [top[1], top[0], top[2]].filter(Boolean);
+  const height = { 1: 100, 2: 78, 3: 60 };
+  view.className = "center";
+  view.innerHTML = `<div class="podium">${order.map(d => `
+    <div class="step p${d.place}">
+      <span class="place">${d.place}</span>
+      <div class="glass${reducedMotion ? "" : " pour"}" style="--beer:${esc(d.beer.color)}; --h:${(height[d.place] || 55) * .62}%"><span class="liquid"></span></div>
+      <span class="nm">${esc(d.beer.name)}</span>
+      <span class="sc">${score(d.avg)} / 5</span>
+    </div>`).join("")}</div>`;
+  $("progress").textContent = `Pallen ${cal.year}`;
+  $("tasters").innerHTML = "";
+  $("nextBtn").textContent = cal.profile ? "Ölprofilen →" : "Sjung med →";
+  if (!reducedMotion) { setTimeout(() => burst(1), 1700); setTimeout(() => burst(2), 2300); }
 }
 
 /* ---------- beer profile (Gemini) ---------- */
