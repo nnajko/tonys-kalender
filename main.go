@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 	_ "time/tzdata" // distroless image has no zoneinfo
@@ -22,6 +23,7 @@ var staticFiles embed.FS
 var (
 	stockholm *time.Location
 	db        *store
+	adminAuth *auth
 )
 
 type door struct {
@@ -32,15 +34,19 @@ type door struct {
 }
 
 type calendar struct {
-	Year     int      `json:"year"`
-	Today    string   `json:"today"`
-	Unlocked int      `json:"unlocked"`
-	TestMode bool     `json:"testMode"`
-	Reset    string   `json:"reset,omitempty"`
-	Tasters  []Taster `json:"tasters"`
-	Doors    []door   `json:"doors"`
+	Year     int    `json:"year"`
+	Today    string `json:"today"`
+	Unlocked int    `json:"unlocked"`
+	TestMode bool   `json:"testMode"`
+	// NextDay is the number of seconds until the next door unlocks at midnight.
+	NextDay int      `json:"nextDay"`
+	Reset   string   `json:"reset,omitempty"`
+	Tasters []Taster `json:"tasters"`
+	Doors   []door   `json:"doors"`
 	// LyricsTiming holds the start second of each lyric line, clocked in admin.
 	LyricsTiming []float64 `json:"lyricsTiming,omitempty"`
+	// Profile is Gemini's beer profile, shown from julafton so it cannot spoil anything earlier.
+	Profile *beerProfile `json:"profile,omitempty"`
 }
 
 func calendarYear() int {
@@ -50,7 +56,7 @@ func calendarYear() int {
 	return 2026
 }
 
-// fakeToday is a test date set from admin; nil means the real date.
+// fakeToday is a test date set from admin; nil means the real date. It only applies to logged-in admins.
 var fakeToday atomic.Pointer[time.Time]
 
 const (
@@ -85,11 +91,20 @@ func setFakeToday(s string) error {
 	return nil
 }
 
-func now() time.Time {
-	if t := fakeToday.Load(); t != nil {
-		return *t
+// today is the date a request sees: the test date for a logged-in admin, otherwise the real date.
+// Visitors never see the test date, so testing cannot reveal future doors to Tony.
+func today(r *http.Request) (t time.Time, test bool) {
+	if f := fakeToday.Load(); f != nil && adminAuth != nil && adminAuth.loggedIn(r) {
+		return *f, true
 	}
-	return time.Now().In(stockholm)
+	return time.Now().In(stockholm), false
+}
+
+// secondsToMidnight counts down to the next real day in Stockholm.
+func secondsToMidnight() int {
+	n := time.Now().In(stockholm)
+	y, m, d := n.Date()
+	return int(time.Date(y, m, d+1, 0, 0, 0, 0, stockholm).Sub(n).Seconds()) + 1
 }
 
 func unlockedDays(t time.Time, year int) int {
@@ -105,7 +120,7 @@ func unlockedDays(t time.Time, year int) int {
 
 func handleCalendar(w http.ResponseWriter, r *http.Request) {
 	year := calendarYear()
-	t := now()
+	t, test := today(r)
 	n := unlockedDays(t, year)
 
 	doors, err := db.doors(r.Context())
@@ -128,7 +143,13 @@ func handleCalendar(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	c := calendar{LyricsTiming: timing, Reset: reset, Tasters: tasters, Year: year, Today: t.Format("2006-01-02"), Unlocked: n, TestMode: fakeToday.Load() != nil, Doors: make([]door, 0, doorCount)}
+	c := calendar{LyricsTiming: timing, Reset: reset, Tasters: tasters, Year: year, Today: t.Format("2006-01-02"), Unlocked: n, TestMode: test, NextDay: secondsToMidnight(), Doors: make([]door, 0, doorCount)}
+	if n >= doorCount {
+		if c.Profile, err = db.profile(r.Context()); err != nil {
+			serverError(w, err)
+			return
+		}
+	}
 	for i, row := range doors {
 		d := door{Day: i + 1}
 		if d.Day <= n && row != nil {
@@ -153,7 +174,17 @@ func securityHeaders(next http.Handler) http.Handler {
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("X-Robots-Tag", "noindex, nofollow")
-		h.Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:")
+		h.Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// longCacheFonts lets browsers keep the self-hosted fonts; the embedded files carry no validators.
+func longCacheFonts(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/fonts/") {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		}
 		next.ServeHTTP(w, r)
 	})
 }
@@ -176,7 +207,7 @@ func main() {
 	} else if err := setFakeToday(v); err != nil {
 		log.Printf("ogiltigt testdatum %q ignoreras", v)
 	} else if v != "" {
-		log.Printf("OBS: testdatum %s är aktivt", v)
+		log.Printf("OBS: testdatum %s är aktivt för inloggade admins", v)
 	}
 	go runBackups(context.Background(), filepath.Join(dataDir, "backups"))
 
@@ -195,13 +226,14 @@ func main() {
 	mux.HandleFunc("PUT /api/rating/{day}", pin.require(handlePutRating))
 	mux.HandleFunc("POST /api/tasters", pin.require(handleCreateTaster))
 	mux.HandleFunc("GET /provning", pin.serveFile(site, "provning.html"))
+	mux.HandleFunc("GET /api/qr/{day}", pin.require(pin.handleDoorQR))
 	mux.HandleFunc("GET /api/pin", pin.handleStatus)
 	mux.HandleFunc("POST /api/pin", pin.handleLogin)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
-	admin := newAuth(os.Getenv("ADMIN_PASSWORD"))
-	pin.bypass = admin.loggedIn
-	registerAdmin(mux, admin)
-	mux.Handle("GET /", pin.protectMedia(http.FileServerFS(site)))
+	adminAuth = newAuth(os.Getenv("ADMIN_PASSWORD"))
+	pin.bypass = adminAuth.loggedIn
+	registerAdmin(mux, adminAuth)
+	mux.Handle("GET /", longCacheFonts(pin.protectMedia(http.FileServerFS(site))))
 
 	addr := ":" + cmp.Or(os.Getenv("PORT"), "8080")
 	log.Printf("Tonys kalender lyssnar på %s", addr)

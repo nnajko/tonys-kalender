@@ -6,9 +6,8 @@
 <meta name="robots" content="noindex, nofollow">
 <title>Provsmakning · Tonys kalender</title>
 <meta name="theme-color" content="#0d1620">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Public+Sans:wght@400;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="preload" href="/fonts/alfa-slab-one-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/fonts.css">
 <style>
 /* TV stage: one beer at a time (glass left, story right), tasters strip at the bottom; reveal view counts the top list down to #1. */
 :root {
@@ -44,7 +43,10 @@ body {
 
 /* beer view */
 .stage { min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.4fr); gap: 4vw; align-items: center; }
-.glass-wrap { height: 100%; max-height: 62vh; display: grid; place-items: center; }
+.glass-wrap { height: 100%; max-height: 62vh; display: grid; grid-template-rows: minmax(0, 1fr) auto; justify-items: center; align-items: center; gap: 2vh; }
+.qr { display: flex; align-items: center; gap: 1.2vw; font-size: .7em; line-height: 1.3; color: var(--muted); }
+.qr img { width: 22vh; height: 22vh; border-radius: 1vh; background: #fff; flex: none; }
+.qr span { max-width: 9em; text-wrap: balance; }
 .glass { height: 100%; aspect-ratio: 1 / 2.3; max-width: 100%; border-radius: 1vh 1vh 4vh 4vh; border: .4vh solid rgba(255,255,255,.25); position: relative; overflow: hidden; background: var(--beer); box-shadow: 0 0 8vh color-mix(in srgb, var(--beer) 45%, transparent); transition: background .6s ease, box-shadow .6s ease; }
 .glass::before { content: ""; position: absolute; inset: 0 0 auto; height: 15%; background: linear-gradient(#fffdf6, #efe3c7); }
 .glass::after { content: ""; position: absolute; top: 20%; bottom: 8%; left: 14%; width: 7%; background: rgba(255,255,255,.22); border-radius: 1vh; }
@@ -83,6 +85,7 @@ body {
 .ladder li.podium { border-color: var(--brass); }
 .ladder .r { font-family: var(--display); color: var(--muted); text-align: right; }
 .ladder .podium .r { color: var(--brass); }
+.spot .shared { font-family: var(--mono); font-size: .6em; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
 .ladder .sw { width: .5em; height: 1.3em; border-radius: .15em; background: var(--c); }
 .ladder .n { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ladder .s { font-family: var(--mono); }
@@ -115,6 +118,16 @@ body {
 .versus { display: flex; align-items: center; gap: 4vw; }
 .versus > span { font-family: var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: .2em; }
 .versus p { margin: 0; }
+/* beer profile */
+.profile .lead { font-size: 1.15em; color: var(--ink); max-width: 46ch; text-wrap: pretty; }
+.pcards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22vw), 1fr)); gap: 2vw; width: min(92vw, 1500px); }
+.pcards .card { padding: 2.4vh 2vw; }
+.pcards .card p { margin: 0; color: var(--muted); text-wrap: pretty; }
+.pcards .card .who { font-family: var(--display); font-size: clamp(22px, 2.4vw, 46px); line-height: 1.05; color: var(--ink); margin: .4vh 0 .8vh; }
+.pcards .card .type { font-family: var(--mono); font-size: .75em; letter-spacing: .08em; text-transform: uppercase; color: var(--brass); }
+.pcards ul { margin: .6vh 0 0; padding-left: 1.1em; text-align: left; color: var(--ink); }
+.pcards li { margin: .3vh 0; }
+.verdict { font-size: 1.3em; color: var(--ink); max-width: 40ch; text-wrap: balance; }
 /* sing along */
 .karaoke { display: flex; flex-direction: column; align-items: center; gap: 2.4vh; max-width: 92vw; }
 .karaoke p { margin: 0; text-wrap: balance; }
@@ -127,7 +140,8 @@ body {
 
 @media (max-aspect-ratio: 1/1) {
   .stage, .reveal { grid-template-columns: 1fr; align-content: center; }
-  .glass-wrap { max-height: 26vh; }
+  .glass-wrap { max-height: 34vh; }
+  .qr img { width: 10vh; height: 10vh; }
   .ladder { max-height: 30vh; }
   .cards { grid-template-columns: 1fr; }
 }
@@ -144,6 +158,7 @@ body {
     <p class="eyebrow">Tonys kalender · Provsmakning</p>
     <span class="progress" id="progress"></span>
     <div class="tools">
+      <button class="btn" id="qrBtn" type="button">QR: på</button>
       <button class="btn" id="soundBtn" type="button">Ljud: på</button>
       <button class="btn" id="fsBtn" type="button">Helskärm</button>
     </div>
@@ -175,6 +190,9 @@ let cal = null;
 let beers = [];
 let step = ls.get("tonys-provning-step", 0);
 let soundOn = ls.get("tonys-provning-sound", true);
+let qrOn = ls.get("tonys-provning-qr", true);
+// The ranking is frozen when the reveal starts, so ratings coming in from phones cannot reshuffle the countdown.
+let frozen = ls.get("tonys-provning-rank", null);
 let busy = false;
 
 /* ---------- data ---------- */
@@ -193,13 +211,24 @@ async function fetchCal() {
   if (res.status === 401) throw new Error("pin");
   if (!res.ok) throw new Error(res.status);
   cal = await res.json();
-  if (applyClientReset(cal.reset)) { step = 0; soundOn = true; showSound(); }
+  if (applyClientReset(cal.reset)) { step = 0; soundOn = true; qrOn = true; frozen = null; showSound(); showQr(); }
   beers = cal.doors.filter(d => d.beer);
 }
 
-function ranking() {
-  return beers.filter(d => d.avg != null).sort((a, b) => b.avg - a.avg || a.day - b.day);
+function liveRanking() {
+  const rows = beers.filter(d => d.avg != null).sort((a, b) => b.avg - a.avg || a.day - b.day);
+  // Beers whose averages look the same (one decimal) share a place: 1, 2, 2, 4.
+  let prevKey = null, place = 0;
+  rows.forEach((d, i) => {
+    const key = Math.round(Math.round(d.avg * 100) / 10);
+    if (key !== prevKey) { place = i + 1; prevKey = key; }
+    d.place = place;
+  });
+  rows.forEach((d, i) => { d.shared = rows.some((x, j) => j !== i && x.place === d.place); });
+  return rows;
 }
+function ranking() { return frozen || liveRanking(); }
+function setFrozen(v) { frozen = v; ls.set("tonys-provning-rank", v); }
 
 /* ---------- steps ----------
    beers → wrapped slides → "ready" → reveal from last place to #1 → sing along */
@@ -210,6 +239,7 @@ function steps() {
   all.push({ t: "ready" });
   const rank = ranking();
   for (let i = rank.length - 1; i >= 0; i--) all.push({ t: "reveal", idx: i });
+  for (const k of profileSlides()) all.push({ t: "profile", k });
   all.push({ t: "sing" });
   return all;
 }
@@ -227,11 +257,13 @@ function render() {
   const all = steps();
   step = Math.max(0, Math.min(step, all.length - 1));
   const cur = all[step];
+  if (frozen && (cur.t === "beer" || cur.t === "wrap" || cur.t === "ready")) { setFrozen(null); return render(); }
   if (cur.t !== "sing") stopSing();
   if (cur.t === "beer") renderBeer(cur.d, step, beers.length);
   else if (cur.t === "wrap") renderWrap(cur.w, all);
   else if (cur.t === "ready") renderReady();
   else if (cur.t === "reveal") renderReveal(cur.idx);
+  else if (cur.t === "profile") renderProfile(cur.k, all);
   else renderSing();
   return cur;
 }
@@ -240,7 +272,7 @@ function renderBeer(d, i, n) {
   const b = d.beer, view = $("view");
   view.className = "stage";
   view.innerHTML = `
-    <div class="glass-wrap"><div class="glass" style="--beer:${esc(b.color)}"></div></div>
+    <div class="glass-wrap"><div class="glass" style="--beer:${esc(b.color)}"></div>${qrOn ? `<div class="qr"><img src="/api/qr/${d.day}" alt=""><span>Skanna för att betygsätta lucka ${d.day}</span></div>` : ""}</div>
     <div class="story">
       <p class="eyebrow">Lucka ${d.day}</p>
       <h1>${esc(b.name)}</h1>
@@ -405,23 +437,57 @@ function renderReady() {
 
 function renderReveal(idx) {
   const rank = ranking(), total = rank.length;
-  const d = rank[idx], place = idx + 1;
+  const d = rank[idx], place = d.place;
   const view = $("view");
   view.className = "reveal";
   view.innerHTML = `
     <div class="spot" id="spot">
-      <span class="place">Plats ${place}</span>
+      <span class="place">Plats ${place}</span>${d.shared ? '<span class="shared">Delad plats</span>' : ""}
       <h1>${esc(d.beer.name)}</h1>
       <span class="score">${score(d.avg)} <small>/ 5</small></span>
       <span class="people">${esc((d.ratings || []).map(r => `${r.taster} ${score(r.score)}`).join(" · "))}</span>
     </div>
-    <ol class="ladder">${rank.slice(idx).map((x, j) => {
-      const p = idx + j + 1;
+    <ol class="ladder">${rank.slice(idx).map(x => {
+      const p = x.place;
       return `<li class="${p <= 3 ? "podium" : ""}"><span class="r">${p}</span><span class="sw" style="--c:${esc(x.beer.color)}"></span><span class="n">${esc(x.beer.name)}</span><span class="s">${score(x.avg)}</span></li>`;
     }).reverse().join("")}</ol>`;
   $("progress").textContent = `Plats ${place} av ${total}`;
   $("tasters").innerHTML = "";
-  $("nextBtn").textContent = place === 1 ? "Sjung med →" : "Nästa →";
+  $("nextBtn").textContent = idx === 0 ? (cal.profile ? "Ölprofilen →" : "Sjung med →") : "Nästa →";
+}
+
+/* ---------- beer profile (Gemini) ---------- */
+function profileSlides() {
+  const p = cal && cal.profile;
+  if (!p) return [];
+  return ["tony", ...(p.family || []).length ? ["family"] : [], ...(p.recommendations || []).length ? ["tips"] : [], "verdict"];
+}
+function renderProfile(k, all) {
+  const p = cal.profile, view = $("view");
+  const slides = all.filter(s => s.t === "profile"), n = slides.findIndex(s => s.k === k);
+  const list = xs => `<ul>${(xs || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul>`;
+  let html = "";
+  if (k === "tony") {
+    html = `<p class="eyebrow">${esc(p.title || "Tonys ölprofil")}</p><h1>${esc(p.tony.personality)}</h1><p class="lead">${esc(p.tony.summary)}</p>
+      <div class="pcards">
+        <div class="card"><p class="type">Gillar</p>${list(p.tony.likes)}</div>
+        <div class="card"><p class="type">Gillar inte</p>${list(p.tony.dislikes)}</div>
+      </div>`;
+  } else if (k === "family") {
+    html = `<p class="eyebrow">Resten av familjen</p><h1>Familjens smaker</h1>
+      <div class="pcards">${p.family.map(f => `<div class="card"><p class="type">${esc(f.personality)}</p><p class="who">${esc(f.name)}</p><p>${esc(f.summary)}</p></div>`).join("")}</div>`;
+  } else if (k === "tips") {
+    html = `<p class="eyebrow">Till nästa års kalender</p><h1>Det här borde Tony prova</h1>
+      <div class="pcards">${p.recommendations.map(r => `<div class="card"><p class="type">${esc(r.style)}</p><p class="who">${esc(r.name)}</p><p>${esc(r.why)}</p></div>`).join("")}</div>`;
+  } else {
+    html = `<p class="eyebrow">Slutdomen</p><h1>${esc(p.title || "December i öl")}</h1><p class="verdict">${esc(p.verdict)}</p>`;
+  }
+  view.className = "center wrapped profile";
+  view.innerHTML = `<div class="slide">${html}</div>`;
+  $("progress").textContent = `Ölprofil ${n + 1} av ${slides.length}`;
+  $("tasters").innerHTML = "";
+  $("nextBtn").textContent = n === slides.length - 1 ? "Sjung med →" : "→";
+  if (k === "verdict") burst(2);
 }
 
 /* ---------- sing along ---------- */
@@ -491,11 +557,13 @@ function save() { ls.set("tonys-provning-step", step); }
 
 async function next() {
   if (busy || !beers.length) return;
-  if (step >= steps().length - 1) return;
+  const all = steps();
+  if (step >= all.length - 1) return;
+  if (all[step].t === "ready") setFrozen(liveRanking());
   step++; save();
   const cur = render();
   if (cur && cur.t === "reveal") {
-    const place = cur.idx + 1;
+    const place = ranking()[cur.idx].place;
     if (place <= 3 && !reducedMotion) await drumroll(place);
     else if (place <= 3) burst(place);
   }
@@ -522,6 +590,9 @@ $("fsBtn").addEventListener("click", toggleFs);
 function showSound() { $("soundBtn").textContent = `Ljud: ${soundOn ? "på" : "av"}`; }
 $("soundBtn").addEventListener("click", () => { soundOn = !soundOn; ls.set("tonys-provning-sound", soundOn); showSound(); });
 showSound();
+function showQr() { $("qrBtn").textContent = `QR: ${qrOn ? "på" : "av"}`; }
+$("qrBtn").addEventListener("click", () => { qrOn = !qrOn; ls.set("tonys-provning-qr", qrOn); showQr(); render(); });
+showQr();
 
 /* ---------- sound: synthesized drum roll + cymbal ---------- */
 let ac = null, noise = null;
@@ -617,6 +688,12 @@ async function refresh() {
 }
 
 (async () => {
+  // /provning#1234 logs the TV in directly.
+  const m = /^#([0-9]{4,8})$/.exec(location.hash);
+  if (m) {
+    history.replaceState(null, "", location.pathname + location.search);
+    try { await fetch("/api/pin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pin: m[1] }) }); } catch {}
+  }
   try {
     await fetchCal();
     await loadLyrics();
@@ -626,7 +703,7 @@ async function refresh() {
     const view = $("view");
     view.className = "center";
     view.innerHTML = e.message === "pin"
-      ? `<div><h1>Ange koden först</h1><p>Öppna <a href="/" style="color:var(--brass)">kalendern</a> på den här skärmen och knappa in koden, och gå sedan tillbaka hit.</p></div>`
+      ? `<div><h1>Ange koden först</h1><p>Öppna sidan med koden i adressen, till exempel <b>/provning#1234</b>, eller knappa in den i <a href="/" style="color:var(--brass)">kalendern</a> och gå sedan tillbaka hit.</p></div>`
       : `<div><h1>Något gick fel</h1><p>Kunde inte hämta kalendern. Ladda om sidan.</p></div>`;
   }
 })();

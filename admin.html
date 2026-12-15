@@ -5,9 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
 <title>Admin · Tonys kalender</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Public+Sans:wght@400;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="preload" href="/fonts/alfa-slab-one-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/fonts.css">
 <style>
 /* Utility admin: 24 door slots, a reserve shelf of unplaced beers, a beer form dialog, sticky save bar. */
 :root {
@@ -59,8 +58,7 @@ ol.list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction
 .row.moved { border-color: var(--brass); }
 .row.empty { background: transparent; border-style: dashed; }
 .row.dragging { opacity: .4; }
-.row.drop-before { box-shadow: 0 -3px 0 var(--brass); }
-.row.drop-after { box-shadow: 0 3px 0 var(--brass); }
+.row.drop-on { border-color: var(--brass); box-shadow: 0 0 0 2px var(--brass); }
 .handle { cursor: grab; color: var(--muted); font-size: 18px; text-align: center; user-select: none; }
 .day { display: flex; align-items: center; gap: 8px; }
 .day .n { font-family: var(--display); font-size: 22px; line-height: 1; min-width: 2ch; text-align: right; }
@@ -78,6 +76,16 @@ ol.list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction
 .people-list { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0; padding: 0; }
 .people-list li { display: inline-flex; align-items: center; gap: 8px; padding: 4px 6px 4px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); }
 .people-list .cnt { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.people-list input { font: inherit; font-size: 14px; width: 12em; padding: 3px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); }
+.people-list select { padding: 4px 8px; }
+.danger-zone { border-color: #5a2a2e; }
+.danger-zone input { font: inherit; font-size: 14px; width: 9em; padding: 5px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); }
+a.btn { text-decoration: none; display: inline-block; }
+.profile-preview { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); font-size: 14px; }
+.profile-preview h3 { margin: 0; font-family: var(--display); font-weight: 400; font-size: 18px; }
+.profile-preview p, .profile-preview ul { margin: 0; }
+.profile-preview ul { padding-left: 18px; }
+.profile-preview .k { font-family: var(--mono); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--brass); }
 .controls { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: end; }
 .empty-note { color: var(--muted); font-size: 14px; padding: 12px; border: 1px dashed var(--line); border-radius: 8px; margin: 0; }
 @media (max-width: 600px) {
@@ -137,12 +145,12 @@ dialog::backdrop { background: rgba(4, 8, 12, .7); }
       <form method="post" action="/admin/logout"><button class="btn" type="submit">Logga ut</button></form>
     </div>
   </header>
-  <p class="help">Flytta öl mellan luckor med pilarna eller genom att dra, och tryck sedan på <strong>Spara luckor</strong>. Öl som inte ligger i någon lucka hamnar i reserven. Betyg hör till ölet och följer med när du flyttar det. Undvik att ändra luckor som redan är öppna, eftersom Tony då ser ett annat öl där än tidigare.</p>
+  <p class="help">Flytta öl mellan luckor med pilarna, eller dra ett öl till en annan lucka för att byta plats på dem, och tryck sedan på <strong>Spara luckor</strong>. Öl som inte ligger i någon lucka hamnar i reserven. Betyg hör till ölet och följer med när du flyttar det. Undvik att ändra luckor som redan är öppna, eftersom Tony då ser ett annat öl där än tidigare.</p>
 
   <section class="testdate" id="testdate" aria-labelledby="testTitle">
     <h2 id="testTitle">Testdatum</h2>
     <p class="warn" id="testWarn" hidden></p>
-    <p>Låtsas att det är ett visst datum, till exempel för att se hur kalendern ser ut den 10 december. <strong>Det gäller alla som besöker sidan, även Tony</strong>, och kalendern visar en varning så länge det är på.</p>
+    <p>Låtsas att det är ett visst datum, till exempel för att se hur kalendern ser ut den 10 december. Det gäller <strong>bara webbläsare där du är inloggad som admin</strong>. Tony och alla andra ser det riktiga datumet. Kalendern visar ”Testläge” så länge det är på.</p>
     <div class="ctl">
       <label for="fakeDate" class="sr">Testdatum</label>
       <input type="date" id="fakeDate">
@@ -195,6 +203,39 @@ dialog::backdrop { background: rgba(4, 8, 12, .7); }
     </div>
     <ol class="list" id="reserve"></ol>
   </section>
+
+  <section class="testdate" aria-labelledby="exportTitle">
+    <h2 id="exportTitle">Exportera</h2>
+    <p>Alla betyg och kommentarer som fil, eller topplistan som en sida att skriva ut och spara som minne.</p>
+    <div class="ctl">
+      <a class="btn primary" href="/admin/topplista" target="_blank" rel="noopener">Topplistan för utskrift</a>
+      <a class="btn" href="/api/admin/export.csv" download>Ladda ner CSV (Excel)</a>
+      <a class="btn" href="/api/admin/export.json" download>Ladda ner JSON</a>
+    </div>
+  </section>
+
+  <section class="testdate" aria-labelledby="profileTitle">
+    <h2 id="profileTitle">Ölprofil</h2>
+    <p>Gemini läser alla betyg och kommentarer och skriver Tonys smakprofil, korta profiler för resten av familjen, tips till nästa års kalender och en slutdom över månaden. Den visas på tv:n efter topplistan och i kalendern från julafton. Öl, betyg, kommentarer och namn skickas till Google för att skapa den.</p>
+    <p class="warn" id="profileInfo"></p>
+    <div class="ctl">
+      <button class="btn primary" id="profileGen" type="button">Skapa ölprofil</button>
+      <button class="btn danger" id="profileDel" type="button" hidden>Ta bort profilen</button>
+      <span class="status" id="profileStatus" aria-live="polite"></span>
+    </div>
+    <div class="profile-preview" id="profilePreview" hidden></div>
+  </section>
+
+  <section class="testdate danger-zone" aria-labelledby="dangerTitle">
+    <h2 id="dangerTitle">Radera alla betyg</h2>
+    <p>Tar bort alla betyg och kommentarer från alla personer. Det går bara att få tillbaka från en backup. Skriv <strong>RADERA</strong> för att låsa upp knappen.</p>
+    <div class="ctl">
+      <label for="clearConfirm" class="sr">Skriv RADERA</label>
+      <input id="clearConfirm" autocomplete="off" placeholder="RADERA">
+      <button class="btn danger" id="clearAll" type="button" disabled>Radera alla betyg</button>
+      <span class="status" id="clearStatus" aria-live="polite"></span>
+    </div>
+  </section>
 </div>
 
 <div class="bar">
@@ -202,8 +243,6 @@ dialog::backdrop { background: rgba(4, 8, 12, .7); }
     <button class="btn primary" id="save" type="button" disabled>Spara luckor</button>
     <button class="btn" id="undo" type="button" disabled>Ångra ändringar</button>
     <span class="status" id="status" aria-live="polite"></span>
-    <span class="spacer"></span>
-    <button class="btn danger" id="clearAll" type="button">Återställ alla betyg</button>
   </div>
 </div>
 
@@ -267,6 +306,7 @@ function apply(s, keepDraft = false) {
   renderTestDate();
   renderPeople();
   renderKaraoke();
+  renderProfile();
   $("resetStatus").textContent = s.clientReset ? `Senast nollställt ${new Date(s.clientReset).toLocaleString("sv-SE", { dateStyle: "medium", timeStyle: "short" })}` : "";
   render();
 }
@@ -355,7 +395,7 @@ function wireBeerButtons(li, b, onOut) {
   });
 }
 
-function changed() { setStatus(dirty() ? "Osparade ändringar" : ""); render(); }
+function changed() { disarmSave(); setStatus(dirty() ? "Osparade ändringar" : ""); render(); }
 
 function move(from, to, focusAct) {
   if (to < 0 || to >= DOORS) return;
@@ -371,21 +411,22 @@ function addDrag(li) {
   li.addEventListener("dragend", () => { li.classList.remove("dragging"); clearDropMarks(); });
   li.addEventListener("dragover", e => {
     e.preventDefault();
+    if (li.classList.contains("drop-on")) return;
     clearDropMarks();
-    li.classList.add(e.offsetY > li.offsetHeight / 2 ? "drop-after" : "drop-before");
+    li.classList.add("drop-on");
   });
+  // Dropping swaps the two doors, so no other door changes beer.
   li.addEventListener("drop", e => {
     e.preventDefault();
-    const after = li.classList.contains("drop-after");
     clearDropMarks();
-    if (dragFrom < 0) return;
-    let to = +li.dataset.index + (after ? 1 : 0);
-    if (dragFrom < to) to -= 1;
-    move(dragFrom, to);
+    const to = +li.dataset.index;
+    if (dragFrom < 0 || dragFrom === to) return;
+    [draft[dragFrom], draft[to]] = [draft[to], draft[dragFrom]];
     dragFrom = -1;
+    changed();
   });
 }
-function clearDropMarks() { doorsEl.querySelectorAll(".drop-before, .drop-after").forEach(el => el.classList.remove("drop-before", "drop-after")); }
+function clearDropMarks() { doorsEl.querySelectorAll(".drop-on").forEach(el => el.classList.remove("drop-on")); }
 
 function armable(btn, armedText, action) {
   const original = btn.textContent;
@@ -548,10 +589,22 @@ function renderPeople() {
   if (!state.tasters.length) { ul.innerHTML = '<li class="empty-note">Inga personer än.</li>'; return; }
   for (const t of state.tasters) {
     const n = state.beers.reduce((a, b) => a + b.ratings.filter(r => r.tasterId === t.id).length, 0);
+    const others = state.tasters.filter(o => o.id !== t.id);
     const li = document.createElement("li");
-    li.innerHTML = `<span></span><span class="cnt">${n} betyg</span><button class="btn danger" type="button">Ta bort</button>`;
-    li.firstChild.textContent = t.name;
-    armable(li.querySelector("button"), "Säker?", async () => {
+    li.innerHTML = `<span class="nm"></span><span class="cnt">${n} betyg</span>
+      <button class="btn" type="button" data-act="rename">Byt namn</button>
+      ${others.length ? `<select aria-label="Slå ihop ${esc(t.name)} med"><option value="">Slå ihop med…</option>${others.map(o => `<option value="${o.id}">${esc(o.name)}</option>`).join("")}</select>` : ""}
+      <button class="btn danger" type="button" data-act="delete">Ta bort</button>`;
+    li.querySelector(".nm").textContent = t.name;
+    li.querySelector('[data-act="rename"]').addEventListener("click", () => renameForm(li, t));
+    li.querySelector("select")?.addEventListener("change", async e => {
+      const into = state.tasters.find(o => o.id === +e.target.value);
+      if (!into) return;
+      if (!confirm(`Flytta alla betyg från ${t.name} (${n} st) till ${into.name} och ta bort ${t.name}? Där båda har betygsatt samma öl behålls det senaste betyget.`)) { e.target.value = ""; return; }
+      try { apply(await api("POST", `/api/admin/tasters/${t.id}/merge`, { into: into.id }), true); setStatus(`${t.name} är ihopslagen med ${into.name}.`, "ok"); }
+      catch (err) { setStatus(`Kunde inte slå ihop: ${err.message}`, "err"); e.target.value = ""; }
+    });
+    armable(li.querySelector('[data-act="delete"]'), "Säker?", async () => {
       try { apply(await api("DELETE", `/api/admin/tasters/${t.id}`), true); setStatus(`${t.name} är borttagen.`, "ok"); }
       catch (e) { setStatus(`Kunde inte ta bort: ${e.message}`, "err"); }
     });
@@ -559,13 +612,78 @@ function renderPeople() {
   }
 }
 
+function renameForm(li, t) {
+  li.innerHTML = `<input maxlength="30" aria-label="Nytt namn för ${esc(t.name)}"><button class="btn primary" type="button">Spara</button><button class="btn" type="button">Avbryt</button>`;
+  const input = li.querySelector("input"), [ok, cancel] = li.querySelectorAll("button");
+  input.value = t.name;
+  input.focus(); input.select();
+  const submit = async () => {
+    const name = input.value.trim();
+    if (!name || name === t.name) { renderPeople(); return; }
+    ok.disabled = true;
+    try { apply(await api("PUT", `/api/admin/tasters/${t.id}`, { name }), true); setStatus(`${t.name} heter nu ${name}.`, "ok"); }
+    catch (e) { setStatus(`Kunde inte byta namn: ${e.message}`, "err"); ok.disabled = false; input.focus(); }
+  };
+  ok.addEventListener("click", submit);
+  cancel.addEventListener("click", renderPeople);
+  input.addEventListener("keydown", e => { if (e.key === "Enter") submit(); else if (e.key === "Escape") renderPeople(); });
+}
+
+/* ---------- beer profile ---------- */
+let profileBusy = false;
+function renderProfile() {
+  const p = state.profile, missing = state.profileUnrated || [];
+  let info = "";
+  if (!state.geminiReady) info = "GEMINI_API_KEY saknas i .env, så profilen kan inte skapas.";
+  else if (missing.length) info = `Väntar på minst ett betyg i ${missing.length === 1 ? "lucka" : "luckorna"} ${missing.join(", ")}.`;
+  $("profileInfo").textContent = info;
+  $("profileInfo").hidden = !info;
+  $("profileGen").textContent = p ? "Skapa om" : "Skapa ölprofil";
+  $("profileGen").disabled = profileBusy || !state.geminiReady || missing.length > 0;
+  $("profileDel").hidden = !p;
+  if (!profileBusy) $("profileStatus").textContent = p
+    ? `Skapad ${new Date(p.generated).toLocaleString("sv-SE", { dateStyle: "medium", timeStyle: "short" })} med ${p.model}.`
+    : state.geminiReady ? `Använder ${state.geminiModel}.` : "";
+  const box = $("profilePreview");
+  box.hidden = !p;
+  if (!p) return;
+  const list = xs => (xs || []).length ? `<ul>${xs.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
+  box.innerHTML = `
+    <h3>${esc(p.title)}</h3>
+    <div><p class="k">${esc(p.tony.name || "Tony")} · ${esc(p.tony.personality)}</p><p>${esc(p.tony.summary)}</p></div>
+    <div><p class="k">Gillar</p>${list(p.tony.likes)}</div>
+    <div><p class="k">Gillar inte</p>${list(p.tony.dislikes)}</div>
+    ${(p.family || []).map(f => `<div><p class="k">${esc(f.name)} · ${esc(f.personality)}</p><p>${esc(f.summary)}</p></div>`).join("")}
+    <div><p class="k">Till nästa år</p><ul>${(p.recommendations || []).map(r => `<li><b>${esc(r.name)}</b> (${esc(r.style)}): ${esc(r.why)}</li>`).join("")}</ul></div>
+    <div><p class="k">Slutdomen</p><p>${esc(p.verdict)}</p></div>`;
+}
+$("profileGen").addEventListener("click", async () => {
+  profileBusy = true;
+  $("profileGen").disabled = true;
+  $("profileStatus").textContent = "Gemini skriver profilen… det kan ta en halv minut.";
+  try {
+    const s = await api("POST", "/api/admin/profile");
+    profileBusy = false;
+    apply(s, true);
+    setStatus("Ölprofilen är klar.", "ok");
+  } catch (e) {
+    profileBusy = false;
+    renderProfile();
+    $("profileStatus").textContent = `Kunde inte skapa profilen: ${e.message}`;
+  }
+});
+armable($("profileDel"), "Säker?", async () => {
+  try { apply(await api("DELETE", "/api/admin/profile"), true); setStatus("Ölprofilen är borttagen.", "ok"); }
+  catch (e) { setStatus(`Kunde inte ta bort: ${e.message}`, "err"); }
+});
+
 /* ---------- test date ---------- */
 const fmtDate = d => new Date(d + "T12:00:00").toLocaleDateString("sv-SE", { day: "numeric", month: "long", year: "numeric" });
 function renderTestDate() {
   const on = !!state.fakeToday;
   $("testdate").classList.toggle("active", on);
   $("testWarn").hidden = !on;
-  $("testWarn").textContent = on ? `Testdatum är PÅ: sidan låtsas att det är ${fmtDate(state.fakeToday)}. Riktigt datum är ${fmtDate(state.realToday)}.` : "";
+  $("testWarn").textContent = on ? `Testdatum är PÅ för dig som admin: sidan låtsas att det är ${fmtDate(state.fakeToday)}. Alla andra ser riktigt datum, ${fmtDate(state.realToday)}.` : "";
   $("fakeOff").hidden = !on;
   if (!$("fakeDate").value) $("fakeDate").value = state.fakeToday || `${state.year}-12-01`;
 }
@@ -580,16 +698,36 @@ $("fakeSet").addEventListener("click", () => { if ($("fakeDate").value) setFake(
 $("fakeOff").addEventListener("click", () => { $("fakeDate").value = ""; setFake(""); });
 
 /* ---------- bar ---------- */
+// Saving a change to a door Tony has already opened needs a second press.
+let saveArmed = false, saveTimer = 0;
+function disarmSave() { saveArmed = false; clearTimeout(saveTimer); saveBtn.textContent = "Spara luckor"; saveBtn.classList.remove("armed", "danger"); }
 saveBtn.addEventListener("click", async () => {
+  const openChanged = draft.map((id, i) => (i < state.unlocked && id !== saved[i] ? i + 1 : 0)).filter(Boolean);
+  if (openChanged.length && !saveArmed) {
+    saveArmed = true;
+    saveBtn.classList.add("danger", "armed");
+    saveBtn.textContent = `Byter öl i öppna luckor (${openChanged.join(", ")}) – tryck igen`;
+    saveTimer = setTimeout(disarmSave, 5000);
+    return;
+  }
+  disarmSave();
   saveBtn.disabled = true;
   setStatus("Sparar…");
   try { apply(await api("PUT", "/api/admin/doors", draft)); setStatus("Luckorna är sparade.", "ok"); }
   catch (e) { setStatus(`Kunde inte spara: ${e.message}`, "err"); saveBtn.disabled = false; }
 });
-undoBtn.addEventListener("click", () => { draft = [...saved]; setStatus(""); render(); });
-armable($("clearAll"), "Radera alla betyg? Tryck igen", async () => {
-  try { apply(await api("DELETE", "/api/admin/ratings"), true); setStatus("Alla betyg är återställda.", "ok"); }
-  catch (e) { setStatus(`Kunde inte återställa: ${e.message}`, "err"); }
+undoBtn.addEventListener("click", () => { draft = [...saved]; disarmSave(); setStatus(""); render(); });
+$("clearConfirm").addEventListener("input", e => { $("clearAll").disabled = e.target.value.trim().toUpperCase() !== "RADERA"; });
+$("clearAll").addEventListener("click", async () => {
+  $("clearAll").disabled = true;
+  try {
+    apply(await api("DELETE", "/api/admin/ratings"), true);
+    $("clearStatus").textContent = "Alla betyg är raderade.";
+    $("clearConfirm").value = "";
+  } catch (e) {
+    $("clearStatus").textContent = `Kunde inte radera: ${e.message}`;
+    $("clearAll").disabled = false;
+  }
 });
 addEventListener("beforeunload", e => { if (dirty()) e.preventDefault(); });
 

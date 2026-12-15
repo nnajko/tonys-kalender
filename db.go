@@ -284,7 +284,10 @@ func (s *store) tasters(ctx context.Context) ([]Taster, error) {
 	return out, rows.Err()
 }
 
-var errTasterExists = errors.New("det finns redan någon med det namnet")
+var (
+	errTasterExists = errors.New("det finns redan någon med det namnet")
+	errSameTaster   = errors.New("välj en annan person att slå ihop med")
+)
 
 func (s *store) createTaster(ctx context.Context, name string) (Taster, error) {
 	var t Taster
@@ -307,6 +310,80 @@ func (s *store) createTaster(ctx context.Context, name string) (Taster, error) {
 func (s *store) deleteTaster(ctx context.Context, id int64) error {
 	res, err := s.db.ExecContext(ctx, "DELETE FROM tasters WHERE id = ?", id)
 	return oneRow(res, err)
+}
+
+func (s *store) renameTaster(ctx context.Context, id int64, name string) error {
+	var other int64
+	err := s.db.QueryRowContext(ctx, "SELECT id FROM tasters WHERE name = ? COLLATE NOCASE AND id != ?", name, id).Scan(&other)
+	if err == nil {
+		return errTasterExists
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	res, err := s.db.ExecContext(ctx, "UPDATE tasters SET name = ? WHERE id = ?", name, id)
+	return oneRow(res, err)
+}
+
+// mergeTasters moves every rating from one person to another and removes the first.
+// Where both have rated the same beer, the most recent rating wins.
+func (s *store) mergeTasters(ctx context.Context, from, into int64) error {
+	if from == into {
+		return errSameTaster
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var n int
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasters WHERE id IN (?, ?)", from, into).Scan(&n); err != nil {
+		return err
+	}
+	if n != 2 {
+		return errNotFound
+	}
+
+	type clash struct {
+		beer           int64
+		fromAt, intoAt string
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT f.beer_id, f.updated, t.updated FROM ratings f
+		JOIN ratings t ON t.beer_id = f.beer_id AND t.taster_id = ? WHERE f.taster_id = ?`, into, from)
+	if err != nil {
+		return err
+	}
+	var clashes []clash
+	for rows.Next() {
+		var c clash
+		if err := rows.Scan(&c.beer, &c.fromAt, &c.intoAt); err != nil {
+			rows.Close()
+			return err
+		}
+		clashes = append(clashes, c)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, c := range clashes {
+		fromAt, _ := time.Parse(time.RFC3339Nano, c.fromAt)
+		intoAt, _ := time.Parse(time.RFC3339Nano, c.intoAt)
+		loser := from
+		if fromAt.After(intoAt) {
+			loser = into
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM ratings WHERE beer_id = ? AND taster_id = ?", c.beer, loser); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE ratings SET taster_id = ? WHERE taster_id = ?", into, from); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM tasters WHERE id = ?", from); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *store) tasterExists(ctx context.Context, id int64) (bool, error) {

@@ -19,7 +19,7 @@ func handlePutRating(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "ogiltig lucka", http.StatusBadRequest)
 		return
 	}
-	if day > unlockedDays(now(), calendarYear()) {
+	if t, _ := today(r); day > unlockedDays(t, calendarYear()) {
 		http.Error(w, "luckan är inte öppen än", http.StatusForbidden)
 		return
 	}
@@ -71,6 +71,15 @@ func handlePutRating(w http.ResponseWriter, r *http.Request) {
 
 const maxTasters = 30
 
+// tasterName collapses whitespace and checks the length of a person's name.
+func tasterName(s string) (string, error) {
+	name := strings.Join(strings.Fields(s), " ")
+	if name == "" || utf8.RuneCountInString(name) > 30 {
+		return "", errors.New("namnet ska vara 1–30 tecken")
+	}
+	return name, nil
+}
+
 func handleCreateTaster(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Name string `json:"name"`
@@ -79,9 +88,9 @@ func handleCreateTaster(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "ogiltig data", http.StatusBadRequest)
 		return
 	}
-	name := strings.Join(strings.Fields(in.Name), " ")
-	if name == "" || utf8.RuneCountInString(name) > 30 {
-		http.Error(w, "namnet ska vara 1–30 tecken", http.StatusBadRequest)
+	name, err := tasterName(in.Name)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	list, err := db.tasters(r.Context())

@@ -8,6 +8,8 @@ services:
       CALENDAR_YEAR: "2026"
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       SITE_PIN: ${SITE_PIN:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
     volumes:
       - app_data:/data
     ports:

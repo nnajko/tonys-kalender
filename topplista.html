@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Tonys topplista {{.Year}}</title>
+<link rel="stylesheet" href="/fonts.css">
+<style>
+/* Printable keepsake: light paper version of the julafton top list. */
+:root { --ink: #1c140a; --muted: #6b5d4b; --line: #e2d6bf; --brass: #a8761c; color-scheme: light; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 32px 20px 48px; background: #fbf7ee; color: var(--ink); font-family: "Public Sans", system-ui, sans-serif; font-size: 15px; line-height: 1.45; }
+main { max-width: 760px; margin: 0 auto; }
+.eyebrow { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--brass); margin: 0 0 6px; }
+h1 { font-family: "Alfa Slab One", Georgia, serif; font-weight: 400; font-size: 44px; line-height: 1; margin: 0 0 8px; }
+h2 { font-family: "Alfa Slab One", Georgia, serif; font-weight: 400; font-size: 22px; margin: 32px 0 10px; }
+.lede { color: var(--muted); margin: 0 0 24px; }
+ol { list-style: none; margin: 0; padding: 0; }
+.row { display: grid; grid-template-columns: 3.2em 10px minmax(0, 1fr) auto; gap: 14px; align-items: start; padding: 12px 0; border-top: 1px solid var(--line); break-inside: avoid; }
+.place { font-family: "Alfa Slab One", Georgia, serif; font-size: 24px; line-height: 1; text-align: right; }
+.place small { display: block; font-family: "IBM Plex Mono", monospace; font-size: 10px; color: var(--muted); letter-spacing: .06em; margin-top: 3px; }
+.podium .place { color: var(--brass); }
+.sw { width: 10px; height: 34px; border-radius: 2px 2px 4px 4px; background: var(--c); border: 1px solid rgba(0,0,0,.15); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.nm { font-weight: 700; }
+.sub { font-family: "IBM Plex Mono", monospace; font-size: 12px; color: var(--muted); }
+.people { font-size: 13px; margin-top: 4px; }
+q { display: block; font-style: italic; color: var(--muted); font-size: 13px; margin-top: 2px; }
+.sc { font-family: "Alfa Slab One", Georgia, serif; font-size: 22px; white-space: nowrap; }
+.sc small { font-family: "IBM Plex Mono", monospace; font-size: 11px; color: var(--muted); }
+.plain { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.judges li { display: flex; justify-content: space-between; max-width: 340px; padding: 4px 0; border-bottom: 1px dotted var(--line); }
+footer { margin-top: 36px; font-size: 12px; color: var(--muted); }
+.print { position: fixed; top: 16px; right: 16px; font: inherit; font-weight: 600; padding: 8px 16px; border-radius: 6px; border: 1px solid var(--brass); background: var(--brass); color: #fff; cursor: pointer; }
+@media print {
+  body { background: #fff; padding: 0; }
+  .print { display: none; }
+  h1 { font-size: 36px; }
+  @page { margin: 16mm; }
+}
+</style>
+</head>
+<body>
+<button class="print" type="button" onclick="print()">Skriv ut</button>
+<main>
+  <p class="eyebrow">Julafton {{.Year}}</p>
+  <h1>Tonys topplista</h1>
+  {{if .Rated}}
+  <p class="lede">{{len .Rated}} öl från december, från bäst till sämst enligt snittbetyget.</p>
+  <ol>
+    {{range .Rated}}
+    <li class="row{{if le .Place 3}} podium{{end}}">
+      <span class="place">{{.Place}}{{if .Shared}}<small>delad</small>{{end}}</span>
+      <span class="sw" style="--c: {{css .Color}}"></span>
+      <div>
+        <div class="nm">{{.Name}}</div>
+        <div class="sub">Lucka {{door .Door}}{{if .Style}} · {{.Style}}{{end}}{{if .Country}} · {{.Country}}{{end}}</div>
+        <div class="people">{{range $i, $r := .Ratings}}{{if $i}} · {{end}}{{$r.Taster}} {{sv $r.Score 1}}{{end}}</div>
+        {{range .Ratings}}{{if .Comment}}<q>{{.Comment}} – {{.Taster}}</q>{{end}}{{end}}
+      </div>
+      <span class="sc">{{avg .Avg}} <small>/ 5</small></span>
+    </li>
+    {{end}}
+  </ol>
+  {{else}}
+  <p class="lede">Inga öl har fått betyg än.</p>
+  {{end}}
+
+  {{if .Unrated}}
+  <h2>Utan betyg</h2>
+  <p class="plain">{{range .Unrated}}<span>Lucka {{door .Door}}: {{.Name}}</span>{{end}}</p>
+  {{end}}
+
+  {{if .Judges}}
+  <h2>Snällast till strängast</h2>
+  <ol class="judges">
+    {{range .Judges}}<li><span>{{.Name}} <span class="sub">({{.N}} betyg)</span></span><b>{{sv .Avg 2}}</b></li>{{end}}
+  </ol>
+  {{end}}
+
+  <footer>Tonys kalender · utskrivet {{.Printed}}</footer>
+</main>
+</body>
+</html>

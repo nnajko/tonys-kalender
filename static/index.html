@@ -23,9 +23,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='7' y='9' width='16' height='20' rx='2' fill='%23c98a1e'/%3E%3Crect x='7' y='5' width='16' height='6' rx='3' fill='%23fff6e0'/%3E%3Cpath d='M23 13h3a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-3' fill='none' stroke='%23c98a1e' stroke-width='2.5'/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Public+Sans:wght@400;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="preload" href="/fonts/alfa-slab-one-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/fonts.css">
 <style>
 /* Single winter-night theme so the snow reads: string of lights over the header, shuffled 6×4 door grid, gift-box intro on first visit. */
 :root {
@@ -187,6 +186,15 @@ footer { font-size: 13px; color: var(--muted); }
 .toplist .sc { font-family: var(--display); font-size: 24px; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .toplist .sc small { font-family: var(--mono); font-size: 11px; color: var(--muted); }
 .toplist .unrated .sc { font-family: var(--mono); font-size: 13px; color: var(--muted); }
+.profile-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 10px; }
+.profile-cards .card { padding: 14px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.profile-cards .card.hero { grid-column: 1 / -1; border-color: var(--brass); background: linear-gradient(120deg, var(--brass-soft), var(--surface) 65%); }
+.profile-cards .type { margin: 0; font-family: var(--mono); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--brass); }
+.profile-cards h3 { margin: 4px 0 6px; font-family: var(--display); font-weight: 400; font-size: 22px; line-height: 1.1; }
+.profile-cards p { margin: 0; }
+.profile-cards ul { margin: 6px 0 0; padding-left: 18px; }
+.profile-cards .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 4px 20px; margin-top: 10px; }
+.verdict { font-size: 17px; font-style: italic; }
 @media (max-width: 460px) { .toplist li { grid-template-columns: 2.5ch 10px minmax(0, 1fr) auto; gap: 10px; padding: 10px 12px; } }
 
 .finale { position: fixed; inset: 0; z-index: 110; display: grid; place-items: center; text-align: center; padding: 24px; pointer-events: none; background: radial-gradient(ellipse at center, rgba(13, 22, 32, .82), rgba(13, 22, 32, .35) 70%); animation: finale 3.6s ease forwards; }
@@ -332,6 +340,15 @@ footer { font-size: 13px; color: var(--muted); }
     </div>
     <p class="lede" id="topLede"></p>
     <ol class="toplist" id="toplist"></ol>
+  </section>
+
+  <section class="top" id="profile" aria-labelledby="profileTitle" hidden>
+    <div>
+      <p class="eyebrow">Ölprofil</p>
+      <h2 id="profileTitle"></h2>
+    </div>
+    <div class="profile-cards" id="profileCards"></div>
+    <p class="lede verdict" id="profileVerdict"></p>
   </section>
 
   <footer>Drick gott, drick lagom.</footer>
@@ -545,7 +562,7 @@ const lyricsDlg = document.getElementById("lyricsDlg");
 const lyricsText = document.getElementById("lyricsText");
 const lyricsPlay = document.getElementById("lyricsPlay");
 let lyricsLoaded = false;
-const esc = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 async function loadLyrics() {
   if (lyricsLoaded) return;
   try {
@@ -610,12 +627,13 @@ let started = false;
 function startExperience() {
 if (started) return;
 started = true;
-const showIntro = location.hash === "#intro" || !ls.get(KEYS.intro, false);
+// A guest arriving from a door link (QR code on the TV) goes straight to the beer: no fars dag intro, no music.
+const showIntro = !viaDoorLink && (location.hash === "#intro" || !ls.get(KEYS.intro, false));
 if (showIntro) {
   intro.hidden = false;
   player.hidden = true;
   document.getElementById("introBtn").focus();
-} else if (!ls.get(KEYS.musicOff, false) && ls.get(KEYS.played, "") !== cal.today) {
+} else if (!viaDoorLink && !ls.get(KEYS.musicOff, false) && ls.get(KEYS.played, "") !== cal.today) {
   // Autostart once a day; after that the button is enough.
   const startOnce = e => {
     if (e.target.closest && e.target.closest("#player")) return;
@@ -770,11 +788,16 @@ function renderTop() {
     : `Alla ${rows.length} öl, från bäst till sämst enligt ${many ? "ert snittbetyg" : "dina betyg"}.${rated < rows.length ? ` ${rows.length - rated} är inte betygsatta än.` : ""}`;
   const list = document.getElementById("toplist");
   list.innerHTML = "";
-  let rank = 0;
+  // Beers whose averages look the same (one decimal) share a place: 1, 2, 2, 4.
+  let rank = 0, seen = 0, prevKey = null;
   for (const d of rows) {
     const li = document.createElement("li");
     const has = d.avg != null;
-    if (has) rank++;
+    if (has) {
+      seen++;
+      const key = Math.round(Math.round(d.avg * 100) / 10);
+      if (key !== prevKey) { rank = seen; prevKey = key; }
+    }
     li.className = has ? (rank <= 3 ? "podium" : "") : "unrated";
     li.innerHTML = `
       <span class="rank">${has ? rank : "–"}</span>
@@ -793,6 +816,21 @@ function renderTop() {
   }
 }
 
+/* ---------- beer profile (Gemini, from julafton) ---------- */
+function renderProfile() {
+  const el = document.getElementById("profile"), p = cal && cal.profile;
+  el.hidden = !(p && !topEl.hidden);
+  if (el.hidden) return;
+  const list = xs => (xs || []).length ? `<ul>${xs.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
+  document.getElementById("profileTitle").textContent = p.title || "Tonys ölprofil";
+  document.getElementById("profileVerdict").textContent = p.verdict;
+  document.getElementById("profileCards").innerHTML = `
+    <div class="card hero"><p class="type">${esc(p.tony.name || "Tony")}</p><h3>${esc(p.tony.personality)}</h3><p>${esc(p.tony.summary)}</p>
+      <div class="cols"><div><p class="type">Gillar</p>${list(p.tony.likes)}</div><div><p class="type">Gillar inte</p>${list(p.tony.dislikes)}</div></div></div>
+    ${(p.family || []).map(f => `<div class="card"><p class="type">${esc(f.name)}</p><h3>${esc(f.personality)}</h3><p>${esc(f.summary)}</p></div>`).join("")}
+    ${(p.recommendations || []).map(r => `<div class="card"><p class="type">Till nästa år · ${esc(r.style)}</p><h3>${esc(r.name)}</h3><p>${esc(r.why)}</p></div>`).join("")}`;
+}
+
 /* ---------- door dialog + rating ---------- */
 const dlg = document.getElementById("dlg");
 const scoreEl = document.getElementById("score");
@@ -802,6 +840,9 @@ const saveMsg = document.getElementById("saveMsg");
 const saveBtn = document.getElementById("saveBtn");
 let currentDay = 0;
 let tasterId = ls.get(KEYS.taster, 0);
+// The form remembers the saved rating it shows, whether anything was edited, and whether the slider was moved:
+// an untouched slider on an unrated beer is no rating at all, not 2.5.
+let loaded = null, formDirty = false, scoreTouched = false, discardArmed = false;
 const chipsEl = document.getElementById("tasterChips");
 const addBox = document.getElementById("addTaster");
 const newTaster = document.getElementById("newTaster");
@@ -843,7 +884,15 @@ function renderOthers() {
 function selectTaster(id) {
   tasterId = id;
   ls.set(KEYS.taster, id);
-  fillRating(ratingFor(currentDay, id));
+  if (formDirty) {
+    // Keep what was typed: picking the person usually comes after starting to rate.
+    loaded = ratingFor(currentDay, id) || null;
+    if (!scoreTouched) scoreEl.value = loaded ? loaded.score : 2.5;
+    showScore();
+    saveMsg.textContent = "Inte sparat än.";
+  } else {
+    fillRating(ratingFor(currentDay, id));
+  }
   renderChips();
   renderOthers();
 }
@@ -871,20 +920,33 @@ function recomputeAvg(d) {
   d.avg = rs.length ? Math.round(rs.reduce((a, r) => a + r.score, 0) / rs.length * 100) / 100 : null;
 }
 
-function showScore() { scoreOut.innerHTML = `${score(+scoreEl.value)} <small>/ 5</small>`; }
-scoreEl.addEventListener("input", () => { showScore(); saveMsg.textContent = ""; });
-commentEl.addEventListener("input", () => { saveMsg.textContent = ""; });
+function showScore() { scoreOut.innerHTML = `${loaded || scoreTouched ? score(+scoreEl.value) : "–"} <small>/ 5</small>`; }
+function markDirty(isScore) {
+  formDirty = true;
+  if (isScore) scoreTouched = true;
+  discardArmed = false;
+  saveBtn.disabled = false;
+  saveMsg.textContent = "";
+  showScore();
+}
+scoreEl.addEventListener("input", () => markDirty(true));
+// A tap right on the current value fires no input event but is still a choice.
+scoreEl.addEventListener("pointerup", () => markDirty(true));
+commentEl.addEventListener("input", () => markDirty(false));
 
 function fillRating(r) {
+  loaded = r || null;
+  formDirty = scoreTouched = discardArmed = false;
   scoreEl.value = r ? r.score : 2.5;
   commentEl.value = r ? r.comment : "";
+  saveBtn.disabled = true;
   showScore();
   saveMsg.textContent = !tasterId ? "Välj vem som betygsätter." : r ? `Sparat ${new Date(r.updated).toLocaleDateString("sv-SE", { day: "numeric", month: "long" })}` : "Inte betygsatt än";
 }
 
-document.getElementById("rateForm").addEventListener("submit", async e => {
-  e.preventDefault();
-  if (!tasterId) { saveMsg.textContent = "Välj vem som betygsätter först."; return; }
+async function saveRating() {
+  if (!tasterId) { saveMsg.textContent = "Välj vem som betygsätter först."; return false; }
+  if (!loaded && !scoreTouched) { saveMsg.textContent = "Dra i reglaget för att sätta ett betyg."; return false; }
   saveBtn.disabled = true;
   saveMsg.textContent = "Sparar…";
   try {
@@ -901,15 +963,39 @@ document.getElementById("rateForm").addEventListener("submit", async e => {
       d.ratings = (d.ratings || []).filter(x => x.tasterId !== r.tasterId).concat(r).sort((a, b) => a.taster.localeCompare(b.taster, "sv"));
       recomputeAvg(d);
     }
+    loaded = r;
+    formDirty = scoreTouched = false;
     saveMsg.textContent = "Sparat!";
     renderGrid();
     renderTop();
+    renderProfile();
+    return true;
   } catch (err) {
-    saveMsg.textContent = `Kunde inte spara: ${err.message}. Försök igen.`;
-  } finally {
+    saveMsg.textContent = `Kunde inte spara: ${err.message}.`;
     saveBtn.disabled = false;
+    return false;
   }
-});
+}
+document.getElementById("rateForm").addEventListener("submit", e => { e.preventDefault(); saveRating(); });
+
+// Closing with unsaved changes saves them; if that cannot be done, a second close discards them.
+let closing = false;
+async function closeDoor() {
+  if (closing) return false;
+  if (!dlg.open) return true;
+  if (formDirty && !discardArmed) {
+    closing = true;
+    const ok = await saveRating();
+    closing = false;
+    if (!ok) {
+      discardArmed = true;
+      saveMsg.textContent += " Tryck Stäng igen för att stänga utan att spara.";
+      return false;
+    }
+  }
+  dlg.close();
+  return true;
+}
 
 function openDoor(n, b) {
   currentDay = n;
@@ -943,9 +1029,11 @@ function openDoor(n, b) {
   if (typeof dlg.showModal === "function") dlg.showModal(); else dlg.setAttribute("open", "");
   renderGrid();
   renderTop();
+  renderProfile();
 }
-document.getElementById("dlgClose").addEventListener("click", () => dlg.close());
-dlg.addEventListener("click", e => { if (e.target === dlg) dlg.close(); });
+document.getElementById("dlgClose").addEventListener("click", closeDoor);
+dlg.addEventListener("click", e => { if (e.target === dlg) closeDoor(); });
+dlg.addEventListener("cancel", e => { e.preventDefault(); closeDoor(); });
 dlg.addEventListener("close", () => {
   if (currentDay === 24 && !topEl.hidden && !topShownOnce) {
     topShownOnce = true;
@@ -1021,11 +1109,15 @@ async function load() {
       tasterId = 0;
       if (!song.paused) song.pause();
     }
+    if (!pinGate.hidden) { pinGate.hidden = true; player.hidden = false; }
     renderStatus();
     renderGrid();
     renderTop();
+    renderProfile();
     armSong();
     startExperience();
+    scheduleNextDay();
+    await openPendingDoor();
   } catch {
     document.getElementById("status").innerHTML = `<span class="error">Kunde inte hämta kalendern. Ladda om sidan om en stund.</span>`;
   }
@@ -1033,13 +1125,40 @@ async function load() {
 
 document.addEventListener("visibilitychange", () => { if (!document.hidden && !dlg.open) load(); });
 
+// A page left open unlocks the next door at midnight; with a door open it waits until it is closed.
+let dayTimer = 0;
+function scheduleNextDay() {
+  clearTimeout(dayTimer);
+  if (!cal || !cal.nextDay) return;
+  const tick = () => { if (dlg.open) dayTimer = setTimeout(tick, 60000); else load(); };
+  dayTimer = setTimeout(tick, cal.nextDay * 1000 + 1500);
+}
+
+/* ---------- links ----------
+   #1234 logs in, #lucka-7 opens door 7, #1234-lucka-7 does both (the TV's QR codes). */
+let pendingDoor = 0, viaDoorLink = false;
+async function followHash() {
+  const m = /^#([0-9]{4,8})?(?:-?lucka-([0-9]{1,2}))?$/.exec(location.hash);
+  if (!m || (!m[1] && !m[2])) return false;
+  history.replaceState(null, "", location.pathname + location.search);
+  const door = Number(m[2]) || 0;
+  if (door >= 1 && door <= 24) { pendingDoor = door; viaDoorLink = true; }
+  if (m[1]) { try { await submitPin(m[1]); } catch {} }
+  return true;
+}
+async function openPendingDoor() {
+  const n = pendingDoor;
+  pendingDoor = 0;
+  const beer = n && doorOf(n)?.beer;
+  if (!beer) return;
+  if (dlg.open && !(await closeDoor())) return;
+  openDoor(n, beer);
+}
+addEventListener("hashchange", async () => { if (await followHash()) load(); });
+
 async function boot() {
   renderSkeleton();
-  const m = /^#([0-9]{4,8})$/.exec(location.hash);
-  if (m) {
-    history.replaceState(null, "", location.pathname + location.search);
-    try { await submitPin(m[1]); } catch {}
-  }
+  await followHash();
   load();
 }
 boot();

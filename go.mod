@@ -2,7 +2,10 @@ module tonys-kalender
 
 go 1.27.3
 
-require modernc.org/sqlite v1.61.0
+require (
+	modernc.org/sqlite v1.61.0
+	rsc.io/qr v0.2.0
+)
 
 require (
 	github.com/dustin/go-humanize v1.1.0 // indirect

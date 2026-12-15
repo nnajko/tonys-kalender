@@ -28,6 +28,8 @@ Cloudflare Tunnel: public hostname → Service `HTTP`, URL `app:8080`. Utan tunn
 | `APP_PORT` | `8080` | Port på `127.0.0.1` på värden |
 | `TUNNEL_TOKEN` | – | Cloudflare Tunnel-token |
 | `ADMIN_PASSWORD` | – | Lösenord till `/admin` (valfritt användarnamn). Tomt = admin avstängd |
+| `GEMINI_API_KEY` | – | Nyckel till Gemini för ölprofilen. Tomt = ingen profil |
+| `GEMINI_MODEL` | `gemini-3.8-flash` | Vilken Gemini-modell som skriver profilen |
 | `DATA_DIR` | `data` (`/data` i Docker) | Var betygen sparas |
 
 Ölen ligger i SQLite (`/data/kalender.db`) och ändras i admin. `beers.go`/`facts.go` är bara startdata för en tom databas.
@@ -42,15 +44,32 @@ Appen skriver en konsistent kopia av databasen (`VACUUM INTO`) till `/data/backu
 
 Återställ: `docker compose stop app`, kopiera en backup till volymen som `kalender.db` (ta bort `kalender.db-wal`/`-shm`), `docker compose start app`.
 
+## Länkar
+
+- `https://DOMÄN/#1234` loggar in med PIN-koden.
+- `https://DOMÄN/#lucka-7` öppnar lucka 7 direkt (om den är öppen), utan fars dag-intro och musik.
+- `https://DOMÄN/#1234-lucka-7` gör båda. Det är vad QR-koderna på tv:n länkar till.
+- `https://DOMÄN/provning#1234` loggar in tv:n direkt.
+
+## Provsmakning på tv:n
+
+`/provning` visar ett öl i taget med en QR-kod som gästerna skannar för att betygsätta just den luckan (knappen *QR* döljer den; koden innehåller PIN-koden). Topplistan fryses när avslöjandet börjar, så betyg som kommer in under nedräkningen inte flyttar om den; backa till *Topplistan* för att ta med dem. Öl med samma snittbetyg (en decimal) delar plats.
+
 ## Admin
 
-Testdatum (låtsas att det är t.ex. 10 december) sätts under *Testdatum* i admin och gäller alla besökare; kalendern visar "Testläge" så länge det är på.
+`https://DOMÄN/admin` – inloggning med lösenord (`ADMIN_PASSWORD`). Flytta öl mellan luckor (dra ett öl till en annan lucka för att byta plats på dem), lägg till/redigera/ta bort öl (reserv för öl utan lucka) och återställ betyg. Betyg hör till ölet och följer med vid flytt. Att byta öl i en lucka som redan är öppen kräver ett extra tryck.
 
-`https://DOMÄN/admin` – inloggning med lösenord (`ADMIN_PASSWORD`). Flytta öl mellan luckor, lägg till/redigera/ta bort öl (reserv för öl utan lucka) och återställ betyg. Betyg hör till ölet och följer med vid flytt.
+Personer kan byta namn eller slås ihop (betygen flyttas, och där båda betygsatt samma öl behålls det senaste). Under *Exportera* finns alla betyg som CSV (öppnas direkt i svenska Excel) eller JSON, och topplistan som en sida att skriva ut. Att radera alla betyg kräver att man skriver RADERA.
+
+Testdatum (låtsas att det är t.ex. 10 december) sätts under *Testdatum* i admin och gäller bara webbläsare där man är inloggad som admin; Tony och andra besökare ser alltid riktigt datum. Kalendern visar "Testläge" så länge det är på.
 
 ## Topplista
 
 Från julafton, när lucka 24 är öppnad, visas Tonys topplista under kalendern – alla öl sorterade efter betyg.
+
+## Ölprofil
+
+När alla 24 luckor har minst ett betyg kan admin trycka på *Skapa ölprofil*. Gemini (Interactions API, `store: false`) läser öl, betyg, kommentarer och namn och skriver Tonys smakprofil med vad han gillar och inte gillar, korta profiler för resten av familjen, tre öl till nästa års kalender och en slutdom. Profilen sparas i databasen, så tv:n inte behöver nätet på julafton, och kan skapas om eller tas bort. Den visas på tv:n efter topplistan och i kalendern under topplistan, aldrig före julafton.
 
 ## Betyg
 
@@ -60,4 +79,4 @@ Betyg (0.0–5.0) och kommentarer sparas i SQLite i volymen `app_data` och går 
 curl -s https://DOMÄN/api/calendar | jq '.doors[] | select(.rating) | {day, name: .beer.name, rating}'
 ```
 
-Den som har länken kan sätta betyg – det finns ingen inloggning.
+Den som har länken kan sätta betyg – det finns ingen inloggning. Stängs en lucka med osparade ändringar sparas de automatiskt; betyget räknas först när reglaget har rörts.

@@ -46,6 +46,10 @@ func (a *auth) sign(exp int64) string {
 }
 
 func (a *auth) loggedIn(r *http.Request) bool {
+	// Without a password the signing key is a known constant, so no cookie can be trusted.
+	if !a.enabled() {
+		return false
+	}
 	c, err := r.Cookie(sessionCookie)
 	if err != nil {
 		return false

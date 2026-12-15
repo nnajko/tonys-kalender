@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"math"
 	"net/http"
 	"regexp"
@@ -45,16 +46,35 @@ func adminState(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
+	profile, err := db.profile(r.Context())
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	doors, err := db.doors(r.Context())
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	unrated := unratedDoors(doors)
+	if unrated == nil {
+		unrated = []int{}
+	}
+	t, _ := today(r)
 	writeJSON(w, map[string]any{
-		"lyricsTiming": timing,
-		"clientReset":  reset,
-		"tasters":      tasters,
-		"beers":        beers,
-		"unlocked":     unlockedDays(now(), calendarYear()),
-		"today":        now().Format("2006-01-02"),
-		"realToday":    time.Now().In(stockholm).Format("2006-01-02"),
-		"fakeToday":    fake,
-		"year":         calendarYear(),
+		"profile":        profile,
+		"profileUnrated": unrated,
+		"geminiReady":    gemini.key != "",
+		"geminiModel":    gemini.model,
+		"lyricsTiming":   timing,
+		"clientReset":    reset,
+		"tasters":        tasters,
+		"beers":          beers,
+		"unlocked":       unlockedDays(t, calendarYear()),
+		"today":          t.Format("2006-01-02"),
+		"realToday":      time.Now().In(stockholm).Format("2006-01-02"),
+		"fakeToday":      fake,
+		"year":           calendarYear(),
 	})
 }
 
@@ -249,6 +269,95 @@ func registerAdmin(mux *http.ServeMux, a *auth) {
 		}
 		adminState(w, r)
 	}))
+
+	mux.HandleFunc("PUT /api/admin/tasters/{id}", guard(func(w http.ResponseWriter, r *http.Request) {
+		id, err := pathID(r)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		var in struct {
+			Name string `json:"name"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&in); err != nil {
+			http.Error(w, "ogiltig data", http.StatusBadRequest)
+			return
+		}
+		name, err := tasterName(in.Name)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		switch err := db.renameTaster(r.Context(), id, name); {
+		case errors.Is(err, errTasterExists):
+			http.Error(w, fmt.Sprintf("det finns redan någon som heter %s – slå ihop dem i stället", name), http.StatusConflict)
+			return
+		case errors.Is(err, errNotFound):
+			http.Error(w, "personen finns inte", http.StatusNotFound)
+			return
+		case err != nil:
+			serverError(w, err)
+			return
+		}
+		adminState(w, r)
+	}))
+
+	mux.HandleFunc("POST /api/admin/tasters/{id}/merge", guard(func(w http.ResponseWriter, r *http.Request) {
+		id, err := pathID(r)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		var in struct {
+			Into int64 `json:"into"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&in); err != nil {
+			http.Error(w, "ogiltig data", http.StatusBadRequest)
+			return
+		}
+		if err := db.mergeTasters(r.Context(), id, in.Into); errors.Is(err, errNotFound) {
+			http.Error(w, "personen finns inte", http.StatusNotFound)
+			return
+		} else if errors.Is(err, errSameTaster) {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		} else if err != nil {
+			serverError(w, err)
+			return
+		}
+		adminState(w, r)
+	}))
+
+	mux.HandleFunc("POST /api/admin/profile", guard(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := generateProfile(r.Context()); err != nil {
+			log.Printf("ölprofil: %v", err)
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		adminState(w, r)
+	}))
+
+	mux.HandleFunc("DELETE /api/admin/profile", guard(func(w http.ResponseWriter, r *http.Request) {
+		if err := db.setSetting(r.Context(), profileKey, ""); err != nil {
+			serverError(w, err)
+			return
+		}
+		adminState(w, r)
+	}))
+
+	mux.HandleFunc("GET /api/admin/export.csv", guard(handleExportCSV))
+	mux.HandleFunc("GET /api/admin/export.json", guard(handleExportJSON))
+	mux.HandleFunc("GET /admin/topplista", func(w http.ResponseWriter, r *http.Request) {
+		if !a.enabled() {
+			http.NotFound(w, r)
+			return
+		}
+		if !a.loggedIn(r) {
+			http.Redirect(w, r, "/admin", http.StatusSeeOther)
+			return
+		}
+		handlePrintTop(w, r)
+	})
 
 	mux.HandleFunc("POST /api/admin/client-reset", guard(func(w http.ResponseWriter, r *http.Request) {
 		if err := db.setSetting(r.Context(), clientResetKey, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
